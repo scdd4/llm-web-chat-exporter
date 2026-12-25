@@ -1,0 +1,773 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ChatGPT 对话批量导出工具 · 本地离线版</title>
+<style>
+:root{
+  --bg:#0f1115; --panel:#161a21; --panel2:#1c212a; --border:#2a313d;
+  --text:#e6eaf2; --muted:#8e99ad; --accent:#4f8cff; --accent2:#2f6fe0;
+  --ok:#31b57a; --warn:#e0a33a; --danger:#e05b5b; --user-bg:#202b3d; --ai-bg:#1a232b;
+  --shadow:0 8px 30px rgba(0,0,0,.35); --radius:12px;
+}
+body.light{
+  --bg:#f4f6fa; --panel:#ffffff; --panel2:#f8fafc; --border:#dfe4ec;
+  --text:#1c2431; --muted:#647084; --accent:#2563eb; --accent2:#1d4ed8;
+  --ok:#0f9d63; --warn:#c77d0a; --danger:#d64545; --user-bg:#eaf1ff; --ai-bg:#f1f5f9;
+  --shadow:0 8px 30px rgba(20,40,80,.08);
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--text);font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;display:flex;flex-direction:column}
+header{height:58px;flex:none;display:flex;align-items:center;gap:14px;padding:0 20px;background:var(--panel);border-bottom:1px solid var(--border)}
+.logo{width:30px;height:30px;border-radius:9px;background:linear-gradient(135deg,#10a37f,#3b82f6);display:grid;place-items:center;color:#fff;font-weight:700;font-size:15px}
+h1{font-size:15px;margin:0;font-weight:650;letter-spacing:.2px}
+.sub{color:var(--muted);font-size:12px;margin-left:2px}
+.spacer{flex:1}
+.pill{font-size:11px;color:var(--ok);background:rgba(49,181,122,.12);border:1px solid rgba(49,181,122,.3);padding:3px 9px;border-radius:99px;white-space:nowrap}
+button{font:inherit;cursor:pointer;border:1px solid var(--border);background:var(--panel2);color:var(--text);border-radius:8px;padding:7px 12px;transition:.15s}
+button:hover:not(:disabled){border-color:var(--accent);color:var(--accent)}
+button:disabled{opacity:.45;cursor:not-allowed}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+button.primary:hover:not(:disabled){background:var(--accent2);color:#fff}
+button.ghost{background:transparent}
+button.sm{padding:4px 9px;font-size:12px}
+input[type=text],select{font:inherit;background:var(--panel2);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:7px 10px;outline:none}
+input[type=text]:focus,select:focus{border-color:var(--accent)}
+input[type=checkbox],input[type=radio]{accent-color:var(--accent);cursor:pointer}
+label{display:inline-flex;align-items:center;gap:6px;cursor:pointer;user-select:none;font-size:13px}
+
+#drop{border:1px dashed var(--border);border-radius:var(--radius);background:var(--panel);margin:18px 20px 0;padding:26px 20px;text-align:center;transition:.18s;flex:none}
+#drop.over{border-color:var(--accent);background:rgba(79,140,255,.08)}
+#drop h2{margin:0 0 6px;font-size:16px;font-weight:600}
+#drop p{margin:0 0 14px;color:var(--muted);font-size:12.5px}
+#drop .actions{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+#status{color:var(--muted);font-size:12px;margin-top:10px;min-height:18px}
+#status.err{color:var(--danger)}
+#status.ok{color:var(--ok)}
+
+#workspace{flex:1;min-height:0;display:grid;grid-template-columns:330px 1fr;gap:0;margin:14px 20px 20px;background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);overflow:hidden}
+#workspace[hidden]{display:none}
+aside{border-right:1px solid var(--border);display:flex;flex-direction:column;min-height:0}
+.side-head{padding:12px;border-bottom:1px solid var(--border);display:flex;flex-direction:column;gap:8px}
+.side-row{display:flex;gap:8px;align-items:center}
+.side-row input{flex:1;min-width:0}
+.stats{font-size:11.5px;color:var(--muted);display:flex;justify-content:space-between;align-items:center}
+#list{flex:1;overflow:auto;padding:6px}
+.item{display:flex;gap:9px;align-items:flex-start;padding:9px 10px;border-radius:8px;cursor:pointer;border:1px solid transparent}
+.item:hover{background:var(--panel2)}
+.item.sel{background:rgba(79,140,255,.1);border-color:rgba(79,140,255,.3)}
+.item input{margin-top:3px;flex:none}
+.item .meta{min-width:0;flex:1}
+.item .title{font-weight:550;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.item .info{font-size:11px;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+main{display:flex;flex-direction:column;min-height:0}
+.bar{padding:11px 16px;border-bottom:1px solid var(--border);display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;background:var(--panel2)}
+.sep{width:1px;height:20px;background:var(--border)}
+.group{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.group .lbl{font-size:12px;color:var(--muted)}
+#preview{flex:1;overflow:auto;padding:20px 26px}
+.empty{color:var(--muted);text-align:center;padding:60px 20px;font-size:13px}
+#preview h2{font-size:19px;margin:0 0 4px;font-weight:650}
+#preview .pmeta{font-size:12px;color:var(--muted);margin-bottom:20px;padding-bottom:14px;border-bottom:1px solid var(--border)}
+.msg{border:1px solid var(--border);border-radius:10px;padding:12px 15px;margin-bottom:12px;max-width:92%}
+.msg.user{background:var(--user-bg);margin-left:auto}
+.msg.assistant{background:var(--ai-bg)}
+.msg .who{font-size:11px;font-weight:650;color:var(--accent);text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px;display:flex;justify-content:space-between}
+.msg .body{white-space:pre-wrap;word-break:break-word;font-size:13px;line-height:1.65}
+.msg .body code{background:rgba(127,140,170,.18);padding:1px 5px;border-radius:4px;font-family:ui-monospace,Consolas,monospace;font-size:12px}
+.msg pre{background:#0b0e13;color:#dbe4f0;padding:12px;border-radius:8px;overflow:auto;font-size:12px;line-height:1.5}
+body.light .msg pre{background:#1e2532}
+footer{font-size:11px;color:var(--muted);padding:0 20px 12px;text-align:center;flex:none}
+::-webkit-scrollbar{width:9px;height:9px}
+::-webkit-scrollbar-thumb{background:var(--border);border-radius:5px}
+::-webkit-scrollbar-track{background:transparent}
+@media(max-width:900px){#workspace{grid-template-columns:1fr;grid-template-rows:260px 1fr}aside{border-right:0;border-bottom:1px solid var(--border)}}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">C</div>
+  <h1>ChatGPT 对话批量导出工具</h1>
+  <span class="sub">官方导出包 → Markdown / HTML / JSON / TXT</span>
+  <div class="spacer"></div>
+  <span class="pill">100% 本地处理 · 不上传</span>
+  <button class="ghost sm" id="themeBtn" title="切换主题">◐ 主题</button>
+</header>
+
+<section id="drop">
+  <h2>拖入 ChatGPT 官方导出 ZIP 或 conversations.json</h2>
+  <p>支持 OpenAI 官方导出包（含 conversations-000.json 分片）、单个 conversations.json，以及扁平消息 JSON；可一次选择多个文件</p>
+  <div class="actions">
+    <button class="primary" id="pickBtn">选择文件 / ZIP</button>
+    <button id="demoBtn">载入示例数据</button>
+    <button class="ghost" id="helpBtn">获取官方导出包说明</button>
+  </div>
+  <input type="file" id="fileInput" accept=".zip,.json" multiple hidden>
+  <div id="status"></div>
+</section>
+
+<section id="workspace" hidden>
+  <aside>
+    <div class="side-head">
+      <div class="side-row">
+        <input type="text" id="search" placeholder="搜索标题或消息内容…">
+      </div>
+      <div class="side-row">
+        <select id="projectFilter" style="flex:1"><option value="">全部项目</option></select>
+        <select id="sortBy" style="flex:1">
+          <option value="update_desc">最近更新</option>
+          <option value="create_desc">最新创建</option>
+          <option value="title_asc">标题 A→Z</option>
+          <option value="msgs_desc">消息最多</option>
+        </select>
+      </div>
+      <div class="stats">
+        <span id="countInfo">0 条对话</span>
+        <span class="group">
+          <button class="sm ghost" id="selAll">全选</button>
+          <button class="sm ghost" id="selNone">清空</button>
+          <button class="sm ghost" id="selInvert">反选</button>
+        </span>
+      </div>
+    </div>
+    <div id="list"></div>
+  </aside>
+  <main>
+    <div class="bar">
+      <div class="group">
+        <span class="lbl">格式</span>
+        <label><input type="checkbox" class="fmt" value="md" checked> Markdown</label>
+        <label><input type="checkbox" class="fmt" value="html"> HTML</label>
+        <label><input type="checkbox" class="fmt" value="json"> JSON</label>
+        <label><input type="checkbox" class="fmt" value="txt"> TXT</label>
+      </div>
+      <div class="sep"></div>
+      <div class="group">
+        <span class="lbl">范围</span>
+        <label><input type="radio" name="scope" value="selected" checked> 仅选中</label>
+        <label><input type="radio" name="scope" value="all"> 全部</label>
+      </div>
+      <div class="sep"></div>
+      <div class="group">
+        <label><input type="checkbox" id="optFrontmatter" checked> YAML 头</label>
+        <label><input type="checkbox" id="optMeta" checked> 时间/模型</label>
+        <label><input type="checkbox" id="optAssets" checked> 附带图片</label>
+      </div>
+      <div class="spacer"></div>
+      <div class="group">
+        <label class="lbl" for="packMode">打包</label>
+        <select id="packMode">
+          <option value="zip_files">每对话每格式独立文件（ZIP）</option>
+          <option value="zip_merged">每格式合并单文件（ZIP）</option>
+          <option value="single">直接下载单个合并文件</option>
+        </select>
+        <button class="primary" id="exportBtn">批量导出</button>
+      </div>
+    </div>
+    <div id="preview"><div class="empty">从左侧选择一条对话预览内容</div></div>
+  </main>
+</section>
+<footer>数据仅在浏览器内存中解析与打包，关闭页面即清除；不调用任何外部接口或 CDN。</footer>
+
+<script>
+(() => {
+'use strict';
+
+const $ = id => document.getElementById(id);
+const FENCE = String.fromCharCode(96).repeat(3);
+const state = { conversations: [], filtered: [], selected: new Set(), assets: new Map(), assetByName: new Map(), activeId: null };
+const setStatus = (msg, cls = '') => { const el = $('status'); el.textContent = msg; el.className = cls; };
+
+/* ---------- ZIP 读取（DecompressionStream，零依赖） ---------- */
+async function inflateRaw(bytes) {
+  if (typeof DecompressionStream === 'undefined') throw new Error('当前浏览器不支持 DecompressionStream，请使用 Chrome 103+ / Edge 103+ / Firefox 113+ / Safari 16.4+');
+  const ds = new DecompressionStream('deflate-raw');
+  const stream = new Blob([bytes]).stream().pipeThrough(ds);
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+async function readZip(arrayBuffer) {
+  const dv = new DataView(arrayBuffer);
+  const u8 = new Uint8Array(arrayBuffer);
+  let eocd = -1;
+  for (let i = u8.length - 22; i >= Math.max(0, u8.length - 65557); i--) {
+    if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd < 0) throw new Error('不是有效的 ZIP 文件');
+  const count = dv.getUint16(eocd + 10, true);
+  let ptr = dv.getUint32(eocd + 16, true);
+  const dec = new TextDecoder('utf-8');
+  const entries = [];
+  for (let i = 0; i < count; i++) {
+    if (dv.getUint32(ptr, true) !== 0x02014b50) break;
+    const method = dv.getUint16(ptr + 10, true);
+    const compSize = dv.getUint32(ptr + 20, true);
+    const fnLen = dv.getUint16(ptr + 28, true);
+    const exLen = dv.getUint16(ptr + 30, true);
+    const cmLen = dv.getUint16(ptr + 32, true);
+    const localOff = dv.getUint32(ptr + 42, true);
+    const name = dec.decode(u8.subarray(ptr + 46, ptr + 46 + fnLen));
+    entries.push({ name, method, compSize, localOff });
+    ptr += 46 + fnLen + exLen + cmLen;
+  }
+  return {
+    names: entries.map(e => e.name),
+    async get(name) {
+      const e = entries.find(x => x.name === name);
+      if (!e) return null;
+      if (dv.getUint32(e.localOff, true) !== 0x04034b50) throw new Error('ZIP 局部头损坏: ' + name);
+      const lfn = dv.getUint16(e.localOff + 26, true);
+      const lex = dv.getUint16(e.localOff + 28, true);
+      const start = e.localOff + 30 + lfn + lex;
+      const raw = u8.subarray(start, start + e.compSize);
+      return e.method === 0 ? raw.slice() : await inflateRaw(raw);
+    },
+    async getAll(filter) {
+      const out = [];
+      for (const e of entries) {
+        if (filter && !filter(e.name)) continue;
+        const data = await this.get(e.name);
+        if (data) out.push({ name: e.name, data });
+      }
+      return out;
+    }
+  };
+}
+
+/* ---------- ZIP 写入（STORE / DEFLATE，零依赖） ---------- */
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+    t[n] = c >>> 0;
+  }
+  return t;
+})();
+function crc32(u8) {
+  let c = 0xFFFFFFFF;
+  for (let i = 0; i < u8.length; i++) c = CRC_TABLE[(c ^ u8[i]) & 0xFF] ^ (c >>> 8);
+  return (c ^ 0xFFFFFFFF) >>> 0;
+}
+async function deflateRaw(bytes) {
+  if (typeof CompressionStream === 'undefined' || bytes.length < 256) return null;
+  try {
+    const cs = new CompressionStream('deflate-raw');
+    return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(cs)).arrayBuffer());
+  } catch { return null; }
+}
+async function createZip(files) {
+  const enc = new TextEncoder();
+  const chunks = [], central = [];
+  let offset = 0;
+  for (const f of files) {
+    const name = enc.encode(f.name);
+    const raw = typeof f.data === 'string' ? enc.encode(f.data) : f.data;
+    const comp = await deflateRaw(raw);
+    const method = comp ? 8 : 0;
+    const data = comp || raw;
+    const crc = crc32(raw);
+    const lh = new Uint8Array(30 + name.length);
+    const lv = new DataView(lh.buffer);
+    lv.setUint32(0, 0x04034b50, true); lv.setUint16(4, 20, true); lv.setUint16(6, 0x0800, true);
+    lv.setUint16(8, method, true); lv.setUint16(10, 0, true); lv.setUint16(12, 0x0021, true);
+    lv.setUint32(14, crc, true); lv.setUint32(18, data.length, true); lv.setUint32(22, raw.length, true);
+    lv.setUint16(26, name.length, true); lv.setUint16(28, 0, true);
+    lh.set(name, 30);
+    chunks.push(lh, data);
+    const cd = new Uint8Array(46 + name.length);
+    const cv = new DataView(cd.buffer);
+    cv.setUint32(0, 0x02014b50, true); cv.setUint16(4, 20, true); cv.setUint16(6, 20, true);
+    cv.setUint16(8, 0x0800, true); cv.setUint16(10, method, true);
+    cv.setUint16(12, 0, true); cv.setUint16(14, 0x0021, true);
+    cv.setUint32(16, crc, true); cv.setUint32(20, data.length, true); cv.setUint32(24, raw.length, true);
+    cv.setUint16(28, name.length, true); cv.setUint16(30, 0, true); cv.setUint16(32, 0, true);
+    cv.setUint16(34, 0, true); cv.setUint16(36, 0, true); cv.setUint32(38, 0, true);
+    cv.setUint32(42, offset, true);
+    cd.set(name, 46);
+    central.push(cd);
+    offset += lh.length + data.length;
+  }
+  const cdSize = central.reduce((s, c) => s + c.length, 0);
+  const eocd = new Uint8Array(22);
+  const ev = new DataView(eocd.buffer);
+  ev.setUint32(0, 0x06054b50, true); ev.setUint16(4, 0, true); ev.setUint16(6, 0, true);
+  ev.setUint16(8, files.length, true); ev.setUint16(10, files.length, true);
+  ev.setUint32(12, cdSize, true); ev.setUint32(16, offset, true); ev.setUint16(20, 0, true);
+  return new Blob([...chunks, ...central, eocd], { type: 'application/zip' });
+}
+
+/* ---------- 通用工具 ---------- */
+const decU8 = new TextDecoder('utf-8');
+const safeName = s => String(s || 'untitled').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').replace(/\s+/g, ' ').trim().slice(0, 80) || 'untitled';
+const fmtDate = ts => {
+  if (!ts) return '';
+  const d = new Date(ts > 1e11 ? ts : ts * 1000);
+  return isNaN(d) ? '' : d.toISOString().replace('T', ' ').slice(0, 19);
+};
+const dayKey = ts => fmtDate(ts).slice(0, 10);
+function uniqueName(name, used) {
+  let n = name, i = 2;
+  while (used.has(n.toLowerCase())) { n = `${name} (${i++})`; }
+  used.add(n.toLowerCase());
+  return n;
+}
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function escYaml(s) { return '"' + String(s || '').replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n') + '"'; }
+function download(blob, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+
+/* ---------- 内容提取 ---------- */
+function extractContent(content, assets) {
+  if (!content) return '';
+  if (typeof content === 'string') return content;
+  const ct = content.content_type || content.type || '';
+  const parts = content.parts;
+  if (ct === 'text' && Array.isArray(parts)) return parts.map(p => typeof p === 'string' ? p : (p?.text || '')).join('');
+  if (ct === 'multimodal_text' && Array.isArray(parts)) {
+    return parts.map(p => {
+      if (typeof p === 'string') return p;
+      if (p?.content_type === 'image_asset_pointer' || p?.asset_pointer) {
+        const ptr = p.asset_pointer || '';
+        const key = ptr.split('/').pop();
+        const hit = assets?.get(key) || assets?.get(ptr);
+        return hit ? `![图片](${hit})` : `[图片: ${key || 'asset'}]`;
+      }
+      return p?.text || (p?.content_type ? `[${p.content_type}]` : '');
+    }).filter(Boolean).join('\n');
+  }
+  if (ct === 'code') return `${FENCE}${content.language || ''}\n${content.text || ''}\n${FENCE}`;
+  if (ct === 'execution_output') return `${FENCE}\n${content.text || ''}\n${FENCE}`;
+  if (ct === 'tool_uses') return '';
+  if (ct === 'tether_browsing_display' || ct === 'browsing') return '';
+  if (Array.isArray(parts)) return parts.map(p => typeof p === 'string' ? p : (p?.text || '')).join('');
+  if (typeof content.text === 'string') return content.text;
+  return '';
+}
+
+/* 沿 current_node 主线重建对话，兼容 official mapping / 扁平消息数组 */
+function parseConversation(raw, assets) {
+  if (Array.isArray(raw?.messages) && !raw.mapping) {
+    const messages = raw.messages.map(m => ({
+      role: m.role || m.author?.role || 'unknown',
+      text: typeof m.content === 'string' ? m.content : (m.contents ? (Array.isArray(m.contents) ? m.contents.map(c => c.content || '').join('\n') : '') : extractContent(m.content, assets)),
+      time: m.created_at || m.create_time || '',
+      model: m.modelId || m.model || m.displayModel || ''
+    })).filter(m => m.text && m.text.trim());
+    return {
+      id: raw.id || raw.chatGroupId || ('flat_' + Math.random().toString(36).slice(2, 10)),
+      title: raw.title || (messages[0]?.text || '').slice(0, 60) || '未命名对话',
+      create_time: raw.create_time || raw.created_at || '',
+      update_time: raw.update_time || raw.updated_at || '',
+      model: raw.model || '',
+      project: raw.project || '',
+      messages,
+      branchInferred: false
+    };
+  }
+  const mapping = raw.mapping || {};
+  const ids = Object.keys(mapping);
+  if (!ids.length) return null;
+  let start = raw.current_node;
+  let branchInferred = false;
+  if (!start || !mapping[start]) {
+    branchInferred = true;
+    // 优先选叶子节点中 create_time 最大者
+    const hasChild = new Set();
+    for (const id of ids) for (const c of (mapping[id]?.children || [])) hasChild.add(c);
+    const leaves = ids.filter(id => !hasChild.has(id));
+    const rank = id => {
+      const n = mapping[id];
+      const t = n?.created_at || n?.message?.create_time || 0;
+      let depth = 0, cur = n;
+      while (cur?.parent && mapping[cur.parent] && depth < 500) { cur = mapping[cur.parent]; depth++; }
+      return [t, depth];
+    };
+    start = leaves.length
+      ? leaves.sort((a, b) => { const [ta, da] = rank(a), [tb, db] = rank(b); return tb - ta || db - da || (a < b ? -1 : 1); })[0]
+      : ids.sort((a, b) => (mapping[b]?.created_at || 0) - (mapping[a]?.created_at || 0))[0];
+  }
+  const chain = [], seen = new Set();
+  let cur = start;
+  while (cur && mapping[cur] && !seen.has(cur)) {
+    seen.add(cur); chain.push(mapping[cur]); cur = mapping[cur].parent;
+  }
+  chain.reverse();
+  const messages = [];
+  let model = '';
+  for (const node of chain) {
+    const m = node.message;
+    if (!m) continue;
+    const role = m.author?.role || 'unknown';
+    if (role === 'system' || role === 'tool') continue;
+    if (m.recipient && m.recipient !== 'all' && m.recipient !== 'canvas:' && !String(m.recipient).startsWith('tool_')) continue;
+    const text = extractContent(m.content, assets).trim();
+    if (!text) continue;
+    const md = m.metadata?.model_slug || m.metadata?.default_model_slug || '';
+    if (!model && md) model = md;
+    messages.push({ role, text, time: m.create_time || node.created_at || '', model: md });
+  }
+  if (!messages.length) return null;
+  return {
+    id: raw.conversation_id || raw.id || '',
+    title: (raw.title || messages[0].text.slice(0, 60) || '未命名对话').trim(),
+    create_time: raw.create_time || '',
+    update_time: raw.update_time || '',
+    model: raw.metadata?.default_model_slug || model,
+    project: raw.project || '',
+    messages,
+    branchInferred
+  };
+}
+
+/* ---------- 输出格式 ---------- */
+function convFrontmatter(c) {
+  const lines = ['---', `title: ${escYaml(c.title)}`, `source: ${escYaml('https://chatgpt.com/c/' + c.id)}`];
+  if (c.create_time) lines.push(`created: ${fmtDate(c.create_time)}`);
+  if (c.update_time) lines.push(`updated: ${fmtDate(c.update_time)}`);
+  if (c.model) lines.push(`model: ${escYaml(c.model)}`);
+  if (c.project) lines.push(`project: ${escYaml(c.project)}`);
+  lines.push(`messages: ${c.messages.length}`);
+  if (c.branchInferred) lines.push('branch: inferred');
+  return lines.join('\n') + '\n---\n\n';
+}
+function convToMarkdown(c, opt) {
+  let out = '';
+  if (opt.frontmatter) out += convFrontmatter(c);
+  out += `# ${c.title}\n\n`;
+  for (const m of c.messages) {
+    const who = m.role === 'user' ? '用户' : m.role === 'assistant' ? 'ChatGPT' : m.role;
+    let head = `## ${who}`;
+    if (opt.meta) {
+      const bits = [];
+      if (m.time) bits.push(fmtDate(m.time));
+      if (m.model) bits.push(m.model);
+      if (bits.length) head += `  \n*${bits.join(' · ')}*`;
+    }
+    out += `${head}\n\n${m.text}\n\n---\n\n`;
+  }
+  return out.trimEnd() + '\n';
+}
+function convToTxt(c, opt) {
+  let out = `${c.title}\n${'='.repeat(Math.min(60, c.title.length))}\n\n`;
+  for (const m of c.messages) {
+    const who = m.role === 'user' ? 'User' : m.role === 'assistant' ? 'ChatGPT' : m.role;
+    const meta = opt.meta && m.time ? ` (${fmtDate(m.time)})` : '';
+    out += `${who}${meta}:\n${m.text}\n\n`;
+  }
+  return out;
+}
+function convToJson(c, opt) {
+  return JSON.stringify({
+    id: c.id, title: c.title, create_time: c.create_time, update_time: c.update_time,
+    model: c.model, project: c.project, branch_inferred: c.branchInferred,
+    messages: c.messages.map(m => ({ role: m.role, content: m.text, create_time: m.time, model: m.model }))
+  }, null, 2) + '\n';
+}
+function mdToHtml(md) {
+  const esc = escapeHtml(md);
+  const blocks = [];
+  // 先抽出围栏代码块
+  const placeholders = [];
+  let text = esc.replace(new RegExp(FENCE + '([a-zA-Z0-9_+-]*)\\n([\\s\\S]*?)\\n' + FENCE, 'g'), (_, lang, code) => {
+    placeholders.push(`<pre><code class="language-${lang}">${code}</code></pre>`);
+    return `\u0000BLOCK${placeholders.length - 1}\u0000`;
+  });
+  const lines = text.split('\n');
+  let buf = [], inList = false, inQuote = false, inTable = false;
+  const inline = s => s
+    .replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/\*([^*]+)\*/g, '<em>$1</em>')
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
+    .replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, '<img alt="$1" src="$2" style="max-width:100%">');
+  const flush = () => {
+    if (inList) { blocks.push('</ul>'); inList = false; }
+    if (inQuote) { blocks.push('</blockquote>'); inQuote = false; }
+    if (inTable) { blocks.push('</tbody></table>'); inTable = false; }
+    if (buf.length) { blocks.push(`<p>${buf.map(inline).join('<br>')}</p>`); buf = []; }
+  };
+  for (const line of lines) {
+    if (/^\u0000BLOCK\d+\u0000$/.test(line)) { flush(); blocks.push(placeholders[+line.match(/\d+/)[0]]); continue; }
+    if (/^\s*$/.test(line)) { flush(); continue; }
+    let m;
+    if ((m = line.match(/^(#{1,6})\s+(.*)$/))) { flush(); blocks.push(`<h${m[1].length}>${inline(m[2])}</h${m[1].length}>`); continue; }
+    if (/^\s*[-*+]\s+/.test(line)) {
+      if (inQuote || inTable) flush();
+      if (!inList) { blocks.push('<ul>'); inList = true; }
+      blocks.push(`<li>${inline(line.replace(/^\s*[-*+]\s+/, ''))}</li>`); continue;
+    }
+    if (/^>\s?/.test(line)) {
+      if (inList || inTable) flush();
+      if (!inQuote) { blocks.push('<blockquote>'); inQuote = true; }
+      blocks.push(inline(line.replace(/^>\s?/, ''))); continue;
+    }
+    if (/^\|.*\|$/.test(line)) {
+      if (/^\|[\s:|-]+\|$/.test(line)) continue;
+      if (inList || inQuote) flush();
+      if (!inTable) { blocks.push('<table><tbody>'); inTable = true; }
+      blocks.push('<tr>' + line.split('|').slice(1, -1).map(c => `<td>${inline(c.trim())}</td>`).join('') + '</tr>'); continue;
+    }
+    if (/^---+$/.test(line.trim())) { flush(); blocks.push('<hr>'); continue; }
+    if (inList || inQuote || inTable) flush();
+    buf.push(line);
+  }
+  flush();
+  return blocks.join('\n');
+}
+function htmlDoc(title, bodyHtml) {
+  return `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)}</title><style>
+  body{max-width:860px;margin:40px auto;padding:0 24px;font:15px/1.75 -apple-system,"Segoe UI","PingFang SC",sans-serif;color:#1c2431;background:#fff}
+  h1{font-size:24px;border-bottom:2px solid #e5eaf2;padding-bottom:10px}h2{font-size:18px;margin-top:28px;color:#1d4ed8}
+  pre{background:#1e2532;color:#e6eaf2;padding:14px;border-radius:8px;overflow:auto;font-size:13px}
+  code{background:#f1f5f9;padding:2px 5px;border-radius:4px;font-family:ui-monospace,Consolas,monospace}pre code{background:none;padding:0}
+  blockquote{border-left:3px solid #cbd5e1;margin:0;padding:2px 14px;color:#647084}
+  table{border-collapse:collapse;width:100%}td,th{border:1px solid #e2e8f0;padding:6px 10px}
+  hr{border:0;border-top:1px solid #e5eaf2;margin:24px 0}img{max-width:100%}
+  @media(prefers-color-scheme:dark){body{background:#12161d;color:#e6eaf2}h2{color:#7aa7ff}code{background:#232b38}blockquote{color:#9aa7bb}table td{border-color:#2a313d}hr{border-color:#2a313d}h1{border-color:#2a313d}}
+  </style></head><body>${bodyHtml}</body></html>`;
+}
+function renderFormat(c, fmt, opt) {
+  if (fmt === 'md') return convToMarkdown(c, opt);
+  if (fmt === 'txt') return convToTxt(c, opt);
+  if (fmt === 'json') return convToJson(c, opt);
+  if (fmt === 'html') return htmlDoc(c.title, mdToHtml(convToMarkdown(c, { ...opt, frontmatter: false })));
+  throw new Error('未知格式 ' + fmt);
+}
+
+/* ---------- 导入 ---------- */
+async function ingestFiles(fileList) {
+  const files = Array.from(fileList);
+  if (!files.length) return;
+  setStatus('正在解析…');
+  try {
+    const newConvs = [];
+    let count = 0;
+    for (const file of files) {
+      const buf = await file.arrayBuffer();
+      if (file.name.toLowerCase().endsWith('.zip')) {
+        const zip = await readZip(buf);
+        // 先收集 ZIP 中可用图片资源，再解析 JSON，使图片引用可被正确匹配
+        if ($('optAssets').checked) {
+          const binaryExt = /\.(png|jpe?g|gif|webp|bmp|svg)$/i;
+          const imgEntries = await zip.getAll(n => binaryExt.test(n));
+          const usedAssetNames = new Set(state.assetByName.keys());
+          for (const it of imgEntries) {
+            const base = it.name.split('/').pop();
+            const uniq = uniqueName(base, usedAssetNames);
+            const rel = 'assets/' + uniq;
+            state.assets.set(base, rel);
+            state.assets.set(base.replace(/\.[^.]+$/, ''), rel);
+            state.assetByName.set(uniq, it.data);
+          }
+        }
+        const jsonNames = zip.names.filter(n => /\.json$/i.test(n) && /(conversations|chat|message|export)/i.test(n));
+        const targets = jsonNames.length ? jsonNames : zip.names.filter(n => /\.json$/i.test(n));
+        for (const name of targets) {
+          try { newConvs.push(...parseJsonPayload(decU8.decode(await zip.get(name)))); count++; } catch (e) { console.warn(name, e); }
+        }
+      } else {
+        newConvs.push(...parseJsonPayload(decU8.decode(buf))); count++;
+      }
+    }
+    const seen = new Set(state.conversations.map(c => c.id));
+    let added = 0;
+    for (const c of newConvs) {
+      if (c && !seen.has(c.id)) { seen.add(c.id); state.conversations.push(c); state.selected.add(c.id); added++; }
+    }
+    if (!state.conversations.length) throw new Error('未在文件中找到可解析的对话数据');
+    refreshUI();
+    $('workspace').hidden = false;
+    setStatus(`已载入 ${state.conversations.length} 条对话（本次新增 ${added}，解析 ${count} 个 JSON 文件）${state.assetByName.size ? '，附带 ' + state.assetByName.size + ' 个图片资源' : ''}`, 'ok');
+  } catch (e) {
+    setStatus('解析失败：' + e.message, 'err');
+  }
+}
+function parseJsonPayload(str) {
+  const data = JSON.parse(str);
+  if (Array.isArray(data)) return data.map(c => parseConversation(c, state.assets)).filter(Boolean);
+  if (data && data.mapping) { const c = parseConversation(data, state.assets); return c ? [c] : []; }
+  if (data && Array.isArray(data.conversations)) return data.conversations.map(c => parseConversation(c, state.assets)).filter(Boolean);
+  if (data && Array.isArray(data.messages)) { const c = parseConversation(data, state.assets); return c ? [c] : []; }
+  return [];
+}
+function demoData() {
+  const mk = (id, title, t, msgs) => ({
+    id, title, create_time: t, update_time: t + 3600, mapping: (() => {
+      const map = {}; let prev = null;
+      msgs.forEach(([role, text, dt], i) => {
+        const nid = 'n' + i;
+        map[nid] = { id: nid, parent: prev, children: [], created_at: t + dt, message: {
+          author: { role }, recipient: 'all', create_time: t + dt, content: { content_type: 'text', parts: [text] },
+          metadata: role === 'assistant' ? { model_slug: 'gpt-4o' } : {}
+        }};
+        if (prev) map[prev].children.push(nid);
+        prev = nid;
+      });
+      return map;
+    })(), current_node: 'n' + (msgs.length - 1)
+  });
+  state.conversations = [
+    mk('demo-1', 'Python 批量处理 CSV 示例', 1735000000, [
+      ['user', '帮我写一段 Python 批量合并文件夹里所有 CSV 的代码。', 0],
+      ['assistant', '可以使用 `pathlib` 与 `pandas` 实现：\n\n```python\nfrom pathlib import Path\nimport pandas as pd\n\ndef merge_csvs(folder):\n    files = sorted(Path(folder).glob("*.csv"))\n    return pd.concat([pd.read_csv(f) for f in files], ignore_index=True)\n```\n\n以上代码会按文件名排序后合并，并重置索引。', 60]
+    ]),
+    mk('demo-2', 'Markdown 表格排版规范', 1734900000, [
+      ['user', 'Markdown 里怎么写一个标准表格？', 0],
+      ['assistant', '标准写法如下：\n\n| 列 A | 列 B |\n| --- | --- |\n| 值 1 | 值 2 |\n\n第二行是分隔行，用于指定对齐方式。', 45]
+    ])
+  ];
+  state.selected = new Set(state.conversations.map(c => c.id));
+  state.assets.clear(); state.assetByName.clear();
+  refreshUI(); $('workspace').hidden = false;
+  setStatus('已载入 2 条示例对话，可直接测试预览与批量导出', 'ok');
+}
+
+/* ---------- UI ---------- */
+function refreshUI() {
+  const q = $('search').value.trim().toLowerCase();
+  const proj = $('projectFilter').value;
+  const sort = $('sortBy').value;
+  const projects = [...new Set(state.conversations.map(c => c.project).filter(Boolean))];
+  const pf = $('projectFilter');
+  const prevProj = pf.value;
+  pf.innerHTML = '<option value="">全部项目</option>' + projects.map(p => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join('');
+  pf.value = projects.includes(prevProj) ? prevProj : '';
+  const list = state.conversations.filter(c => {
+    if (proj && c.project !== proj) return false;
+    if (!q) return true;
+    return c.title.toLowerCase().includes(q) || c.messages.some(m => m.text.toLowerCase().includes(q));
+  });
+  list.sort((a, b) => {
+    if (sort === 'create_desc') return (b.create_time || 0) - (a.create_time || 0);
+    if (sort === 'title_asc') return a.title.localeCompare(b.title, 'zh-CN');
+    if (sort === 'msgs_desc') return b.messages.length - a.messages.length;
+    return (b.update_time || 0) - (a.update_time || 0);
+  });
+  state.filtered = list;
+  $('countInfo').textContent = `${list.length} / ${state.conversations.length} 条 · 已选 ${[...state.selected].filter(id => state.conversations.some(c => c.id === id)).length}`;
+  $('list').innerHTML = list.map(c => `
+    <div class="item ${state.selected.has(c.id) ? 'sel' : ''}" data-id="${escapeHtml(c.id)}">
+      <input type="checkbox" ${state.selected.has(c.id) ? 'checked' : ''}>
+      <div class="meta">
+        <div class="title" title="${escapeHtml(c.title)}">${escapeHtml(c.title)}</div>
+        <div class="info">${c.messages.length} 条消息 · ${dayKey(c.update_time || c.create_time) || '无日期'}${c.model ? ' · ' + escapeHtml(c.model) : ''}${c.project ? ' · ' + escapeHtml(c.project) : ''}</div>
+      </div>
+    </div>`).join('') || '<div class="empty">无匹配对话</div>';
+  if (!state.conversations.some(c => c.id === state.activeId)) state.activeId = null;
+  renderPreview();
+}
+function renderPreview() {
+  const c = state.conversations.find(x => x.id === state.activeId);
+  const el = $('preview');
+  if (!c) { el.innerHTML = '<div class="empty">从左侧选择一条对话预览内容</div>'; return; }
+  const meta = [dayKey(c.create_time) && `创建 ${dayKey(c.create_time)}`, c.model, c.project, c.branchInferred ? '主线节点推断' : ''].filter(Boolean).join(' · ');
+  el.innerHTML = `<h2>${escapeHtml(c.title)}</h2><div class="pmeta">${escapeHtml(meta)} · 共 ${c.messages.length} 条消息</div>` +
+    c.messages.map(m => `<div class="msg ${m.role === 'user' ? 'user' : 'assistant'}">
+      <div class="who"><span>${m.role === 'user' ? '用户' : m.role === 'assistant' ? 'ChatGPT' : escapeHtml(m.role)}</span><span>${m.time ? escapeHtml(fmtDate(m.time)) : ''}</span></div>
+      <div class="body">${escapeHtml(m.text)}</div></div>`).join('');
+}
+function getSelected() {
+  const scope = document.querySelector('input[name=scope]:checked').value;
+  return scope === 'all' ? state.filtered : state.filtered.filter(c => state.selected.has(c.id));
+}
+
+/* ---------- 导出 ---------- */
+async function doExport() {
+  const fmts = [...document.querySelectorAll('.fmt:checked')].map(e => e.value);
+  if (!fmts.length) { setStatus('请至少选择一种导出格式', 'err'); return; }
+  const list = getSelected();
+  if (!list.length) { setStatus('没有可导出的对话，请勾选对话或切换范围为“全部”', 'err'); return; }
+  const opt = { frontmatter: $('optFrontmatter').checked, meta: $('optMeta').checked };
+  const mode = $('packMode').value;
+  const btn = $('exportBtn');
+  btn.disabled = true; btn.textContent = '打包中…';
+  try {
+    const stamp = new Date().toISOString().slice(0, 10);
+    const extOf = f => f === 'md' ? 'md' : f === 'html' ? 'html' : f === 'json' ? 'json' : 'txt';
+    const used = new Set();
+    if (mode === 'zip_files') {
+      const files = [];
+      for (const c of list) {
+        const base = safeName(c.title);
+        const folder = c.project ? safeName(c.project) + '/' : '';
+        for (const f of fmts) {
+          const name = uniqueName(`${folder}${base}_${c.id.slice(0, 8) || 'chat'}.${extOf(f)}`, used);
+          files.push({ name, data: renderFormat(c, f, opt) });
+        }
+      }
+      if ($('optAssets').checked) for (const [name, data] of state.assetByName) files.push({ name: 'assets/' + name, data });
+      files.push({ name: '_manifest.json', data: JSON.stringify({ exported_at: new Date().toISOString(), count: list.length, formats: fmts, conversations: list.map(c => ({ id: c.id, title: c.title, messages: c.messages.length, updated: c.update_time })) }, null, 2) });
+      download(await createZip(files), `chatgpt-export-${stamp}.zip`);
+    } else if (mode === 'zip_merged') {
+      const files = fmts.map(f => ({ name: `chatgpt-export-${stamp}.${extOf(f)}`, data: mergeAll(list, f, opt) }));
+      if ($('optAssets').checked) for (const [name, data] of state.assetByName) files.push({ name: 'assets/' + name, data });
+      download(await createZip(files), `chatgpt-export-${stamp}.zip`);
+    } else {
+      const f = fmts[0];
+      const blob = new Blob([mergeAll(list, f, opt)], { type: f === 'html' ? 'text/html;charset=utf-8' : f === 'json' ? 'application/json;charset=utf-8' : 'text/plain;charset=utf-8' });
+      download(blob, `chatgpt-export-${stamp}.${extOf(f)}`);
+    }
+    setStatus(`导出完成：${list.length} 条对话 · ${fmts.join(' / ').toUpperCase()}`, 'ok');
+  } catch (e) {
+    setStatus('导出失败：' + e.message, 'err');
+  } finally { btn.disabled = false; btn.textContent = '批量导出'; }
+}
+function mergeAll(list, fmt, opt) {
+  if (fmt === 'json') return JSON.stringify(list.map(c => JSON.parse(convToJson(c, opt))), null, 2) + '\n';
+  if (fmt === 'html') {
+    const nav = list.map((c, i) => `<a href="#c${i}">${escapeHtml(c.title)}</a>`).join('');
+    const body = `<nav style="border-bottom:1px solid #e5eaf2;padding-bottom:14px;margin-bottom:30px"><strong>共 ${list.length} 条对话</strong><br>${nav}</nav>` +
+      list.map((c, i) => `<section id="c${i}">${mdToHtml(convToMarkdown(c, { ...opt, frontmatter: false }))}</section><hr>`).join('\n');
+    return htmlDoc(`ChatGPT 对话合集 (${list.length})`, body);
+  }
+  const sep = fmt === 'md' ? '\n\n' + '='.repeat(60) + '\n\n' : '\n\n' + '='.repeat(60) + '\n\n';
+  return list.map(c => renderFormat(c, fmt, opt)).join(sep);
+}
+
+/* ---------- 事件 ---------- */
+$('pickBtn').onclick = () => $('fileInput').click();
+$('fileInput').onchange = e => { ingestFiles(e.target.files); e.target.value = ''; };
+const dz = $('drop');
+['dragenter', 'dragover'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.add('over'); }));
+['dragleave', 'drop'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.remove('over'); }));
+dz.addEventListener('drop', e => ingestFiles(e.dataTransfer.files));
+$('demoBtn').onclick = demoData;
+$('helpBtn').onclick = () => {
+  setStatus('ChatGPT → 设置 → 数据控制 → 导出数据 → 等待邮件下载 ZIP（链接 24 小时有效），把 ZIP 直接拖入本页即可。');
+};
+$('themeBtn').onclick = () => document.body.classList.toggle('light');
+$('search').oninput = refreshUI;
+$('projectFilter').onchange = refreshUI;
+$('sortBy').onchange = refreshUI;
+$('selAll').onclick = () => { state.filtered.forEach(c => state.selected.add(c.id)); refreshUI(); };
+$('selNone').onclick = () => { state.filtered.forEach(c => state.selected.delete(c.id)); refreshUI(); };
+$('selInvert').onclick = () => { state.filtered.forEach(c => state.selected.has(c.id) ? state.selected.delete(c.id) : state.selected.add(c.id)); refreshUI(); };
+$('list').onclick = e => {
+  const item = e.target.closest('.item');
+  if (!item) return;
+  const id = item.dataset.id;
+  if (e.target.tagName === 'INPUT') {
+    e.target.checked ? state.selected.add(id) : state.selected.delete(id);
+    state.activeId = id;
+  } else {
+    state.selected.has(id) ? state.selected.delete(id) : state.selected.add(id);
+    state.activeId = id;
+  }
+  refreshUI();
+};
+$('exportBtn').onclick = doExport;
+})();
+</script>
+</body>
+</html>
