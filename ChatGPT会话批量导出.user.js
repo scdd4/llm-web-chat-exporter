@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ChatGPT 会话批量导出（直连已登录会话）
 // @namespace    https://workbuddy.local/chatgpt-export
-// @version      1.2.0
+// @version      1.2.1
 // @description  在已登录的 chatgpt.com 页面按项目多选或按对话逐条选择并导出 Markdown / HTML / JSON / TXT 与附件，打包 ZIP；全程本地处理，零外部依赖。
 // @author       WorkBuddy
 // @match        https://chatgpt.com/*
@@ -497,7 +497,7 @@ host.style.cssText = 'all:initial;position:fixed;z-index:2147483000;top:0;left:0
 const root = host.attachShadow({ mode: 'closed' });
 root.innerHTML = `
 <style>
-:host{--fs:15px;all:initial;font:var(--fs)/1.6 -apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;color:#f2f5fa}
+:host{--fs:15px;all:initial;color-scheme:dark;font:var(--fs)/1.6 -apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;color:#f2f5fa}
 *{box-sizing:border-box}
 #fab{position:fixed;right:22px;bottom:22px;background:#10a37f;color:#fff;border:0;border-radius:99px;padding:12px 20px;font:inherit;font-weight:650;font-size:.95em;cursor:pointer;box-shadow:0 6px 24px rgba(0,0,0,.45)}
 #fab:hover{background:#0d8c6d}
@@ -542,6 +542,17 @@ input[type=checkbox]{width:16px;height:16px;accent-color:#4f8cff;cursor:pointer}
 #status{font-size:.86em;color:#b6c2d6;min-height:20px;line-height:1.45}#status.err{color:#ff8c8c}#status.ok{color:#6ee7a8}#status.warn{color:#fcd34d}
 #bar{height:6px;background:#2b3547;border-radius:99px;overflow:hidden;display:none}#bar>i{display:block;height:100%;width:0;background:#3b82f6;transition:width .2s}
 ::-webkit-scrollbar{width:9px}::-webkit-scrollbar-thumb{background:#46536b;border-radius:5px}
+/* 强制所有原生控件与下拉项使用浅色文字，避免出现黑字 */
+#panel,#panel *{color-scheme:dark}
+:where(#panel,#fab) :where(div,span,b,strong,label,header,button,input,select,option){color:#f2f5fa}
+#panel .hint,#panel .row .lbl,#panel .item .i,#panel #stat,#panel #status{color:#cbd7ea}
+#panel .tag{color:#dbe8ff}
+#panel button.primary,#panel #fab{color:#fff}
+#panel #status.err{color:#ff9b9b}#panel #status.ok{color:#7ef0b4}#panel #status.warn{color:#ffe08a}
+option,optgroup{background:#0f141d;color:#f2f5fa}
+input::placeholder{color:#b6c2d6;opacity:1}
+input[type=date]::-webkit-datetime-edit{color:#f2f5fa}
+input[type=date]::-webkit-calendar-picker-indicator{filter:invert(1);opacity:.85;cursor:pointer}
 </style>
 <button id="fab" title="ChatGPT 会话批量导出">⬇ 批量导出</button>
 <div id="panel" hidden>
