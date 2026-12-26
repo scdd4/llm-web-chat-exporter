@@ -1,12 +1,14 @@
 // ==UserScript==
 // @name         ChatGPT 会话批量导出（直连已登录会话）
 // @namespace    https://workbuddy.local/chatgpt-export
-// @version      2.0.0
-// @description  自动识别 ChatGPT / Gemini：按项目或逐条批量导出对话为 Markdown / HTML / JSON / TXT；Gemini 额外支持 Deep Research 报告导出为 MD 与 PDF。全程本地处理，零外部依赖。
+// @version      2.1.0
+// @description  自动识别 ChatGPT / Gemini：按项目或逐条批量导出对话为 Markdown / HTML / JSON / TXT；Gemini 额外支持 Deep Research 报告导出为 MD 与 PDF。新增当前对话一键导出、内容预览、增量导出、目录索引、设置记忆与质量自检。全程本地处理，零外部依赖。
 // @author       WorkBuddy
 // @match        https://chatgpt.com/*
 // @match        https://chat.openai.com/*
 // @match        https://gemini.google.com/*
+// @updateURL    https://sine.yn.cn/userscript/cbe.user.js
+// @downloadURL  https://sine.yn.cn/userscript/cbe.user.js
 // @grant        none
 // @run-at       document-start
 // ==/UserScript==
@@ -30,7 +32,7 @@ const state = {
   zipFiles: [], merged: null, failures: [], doneCount: 0, totalCount: 0,
   fontStep: 0, listLimit: 100, sortBy: 'updated_desc',
   startTime: 0, lastRun: null, retryIds: null, drag: null, dock: 'left',
-  drReport: null
+  drReport: null, onlyUndone: false, doneIds: new Set(), scannedOnce: false, previewId: null
 };
 const FONT_SIZES = [15, 17, 19];
 
@@ -133,6 +135,59 @@ function dl(blob, name) {
   a.href = URL.createObjectURL(blob); a.download = name;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+/* ---------- 本地偏好、增量记录与导出质量自检 ---------- */
+const storeGet = k => { try { return localStorage.getItem(k); } catch { return null; } };
+const storeSet = (k, v) => { try { localStorage.setItem(k, v); return true; } catch { return false; } };
+const PREF_KEY = 'cbe2:prefs';
+const DONE_KEY = 'cbe2:done:' + PLATFORM;
+function loadDone() {
+  try { state.doneIds = new Set(JSON.parse(storeGet(DONE_KEY) || '[]')); } catch { state.doneIds = new Set(); }
+}
+function markExported(ids) {
+  for (const id of ids) state.doneIds.add(id);
+  const arr = [...state.doneIds].slice(-5000);
+  state.doneIds = new Set(arr);
+  storeSet(DONE_KEY, JSON.stringify(arr));
+}
+function qualityCheck(md) {
+  const issues = [];
+  const s = String(md || '');
+  if (s.length < 20) issues.push('内容过短');
+  if (/citeturn\d/i.test(s)) issues.push('残留 citeturn 标记');
+  if (/[\uE000-\uF8FF]/.test(s)) issues.push('残留私有区引用字符');
+  if (/\[\d+\]\(https?:/.test(s) === false && /^\s*\[\d+\]\s*$/m.test(s)) issues.push('可能存在孤立引用编号');
+  return issues;
+}
+function buildIndexMd(records, stamp) {
+  const ok = records.filter(r => r.ok), bad = records.filter(r => !r.ok);
+  const groups = new Map();
+  for (const r of ok) {
+    const k = r.project || (PLATFORM === 'gemini' ? 'Gemini' : '_No Project');
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(r);
+  }
+  const lines = [
+    `# ${PLATFORM_LABEL} 导出索引`,
+    '',
+    `- 导出日期：${stamp}`,
+    `- 对话总数：${records.length}（成功 ${ok.length} · 失败 ${bad.length}）`,
+    ''
+  ];
+  for (const [proj, arr] of [...groups].sort((a, b) => a[0].localeCompare(b[0], 'zh-CN'))) {
+    lines.push(`## ${proj}`, '');
+    for (const r of arr) {
+      const title = (r.title || '未命名对话').replace(/[\[\]]/g, '');
+      lines.push(r.file ? `- [${title}](<${r.file}>)` : `- ${title}`);
+    }
+    lines.push('');
+  }
+  if (bad.length) {
+    lines.push('## 失败清单', '');
+    for (const r of bad) lines.push(`- ${r.title || r.id}：${r.reason || '未知原因'}`);
+    lines.push('');
+  }
+  return lines.join('\n');
 }
 
 /* ---------- ZIP 写入（原生 CompressionStream，零依赖） ---------- */
@@ -1006,20 +1061,20 @@ root.innerHTML = `
 <style>
 :host{--fs:15px;all:initial;color-scheme:dark;font:var(--fs)/1.6 -apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;color:#f2f5fa}
 *{box-sizing:border-box}
-#fab{position:fixed;background:#10a37f;color:#fff;border:0;border-radius:99px;padding:12px 20px;font:inherit;font-weight:650;font-size:.95em;cursor:pointer;box-shadow:0 6px 24px rgba(0,0,0,.45);transition:padding .12s,border-radius .12s}
-#fab:hover{background:#0d8c6d}
+#fab{position:fixed;background:linear-gradient(160deg,#16b88d,#0c8c6a);color:#fff;border:1px solid #59e0be;border-radius:99px;padding:12px 20px;font:inherit;font-weight:700;font-size:.95em;cursor:pointer;box-shadow:0 6px 24px rgba(0,0,0,.45),0 0 0 2px rgba(22,184,141,.22);transition:padding .12s,border-radius .12s,filter .12s}
+#fab:hover{filter:brightness(1.12)}
 #panel{position:fixed;width:min(680px,calc(100vw - 84px));max-width:calc(100vw - 36px);height:min(820px,calc(100vh - 84px));background:#151b26;border:1px solid #3b475c;border-radius:14px;box-shadow:0 18px 60px rgba(0,0,0,.6);display:flex;flex-direction:column;overflow:hidden}
 #panel[hidden]{display:none}
 /* 悬浮停靠位置：默认左侧贴边细标签，避开对话输入框与发送按钮 */
-:host([data-dock="left"]) #fab{left:0;top:50%;right:auto;bottom:auto;transform:translateY(-50%);writing-mode:vertical-rl;text-orientation:upright;letter-spacing:3px;border-radius:0 10px 10px 0;padding:16px 9px;font-size:.86em}
-:host([data-dock="left"]) #panel{left:42px;top:64px;right:auto;bottom:auto}
+:host([data-dock="left"]) #fab{left:0;top:50%;right:auto;bottom:auto;transform:translateY(-50%);writing-mode:vertical-rl;text-orientation:upright;letter-spacing:4px;border-radius:0 12px 12px 0;border-left:0;padding:18px 11px;font-size:.96em;min-height:150px;display:flex;align-items:center;justify-content:center}
+:host([data-dock="left"]) #panel{left:48px;top:64px;right:auto;bottom:auto}
 :host([data-dock="topright"]) #fab{right:18px;top:64px;left:auto;bottom:auto}
 :host([data-dock="topright"]) #panel{right:18px;top:116px;left:auto;bottom:auto}
 :host([data-dock="topleft"]) #fab{left:18px;top:64px;right:auto;bottom:auto}
 :host([data-dock="topleft"]) #panel{left:18px;top:116px;right:auto;bottom:auto}
 :host([data-dock="bottomleft"]) #fab{left:18px;bottom:18px;right:auto;top:auto}
 :host([data-dock="bottomleft"]) #panel{left:18px;bottom:74px;right:auto;top:auto}
-header{padding:14px 18px;background:#1d2432;border-bottom:1px solid #3b475c;display:flex;align-items:center;gap:12px}
+header{padding:14px 18px;background:#1d2432;border-bottom:1px solid #3b475c;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 header b{font-size:1.08em;letter-spacing:.2px}header .sp{flex:1}.hint{color:#a9b6cc;font-size:.82em}
 button{font:inherit;font-size:.92em;cursor:pointer;border:1px solid #46536b;background:#283244;color:#f2f5fa;border-radius:8px;padding:8px 13px;transition:.12s}
 button:hover:not(:disabled){border-color:#6ca0ff;color:#a9c7ff}button:disabled{opacity:.45;cursor:not-allowed}
@@ -1106,10 +1161,26 @@ header button{cursor:pointer}
 :host([data-platform="chatgpt"]) #geminiOnly,
 :host([data-platform="chatgpt"]) #drBox{display:none !important}
 #drOnlyLabel[hidden]{display:none}
+/* 增量状态与快捷操作 */
+#panel .tag.done{background:#144534;color:#8ef0c2}
+#panel .tag.undone{background:#4a3a1d;color:#ffe08a}
+.item .pv{flex:0 0 auto;min-height:26px;padding:3px 9px;font-size:.78em;opacity:0;transition:opacity .12s}
+.item:hover .pv,.item:focus-within .pv{opacity:1}
+button.onFilter{background:#2563eb;border-color:#2563eb;color:#fff}
+/* 首次进入提示（不遮挡输入区，自动消失） */
+#toast{position:fixed;z-index:2147483200;left:50%;top:18px;transform:translateX(-50%);background:#1d4ed8;color:#fff;border:1px solid #8ab4ff;border-radius:10px;padding:10px 16px;font-size:.86em;font-weight:600;box-shadow:0 10px 34px rgba(0,0,0,.5);max-width:min(560px,calc(100vw - 40px));pointer-events:none;opacity:0;transition:opacity .25s,top .25s}
+#toast.show{opacity:1;top:24px}
+/* 单条内容预览层 */
+#preview{position:fixed;inset:0;z-index:2147483100;background:rgba(7,11,18,.72);display:flex;align-items:center;justify-content:center;padding:24px}
+#preview[hidden]{display:none}
+#prevCard{width:min(860px,100%);max-height:calc(100vh - 48px);background:#151b26;border:1px solid #3b475c;border-radius:14px;box-shadow:0 20px 70px rgba(0,0,0,.65);display:flex;flex-direction:column;overflow:hidden;color:#f2f5fa}
+#prevHead{display:flex;align-items:center;gap:10px;padding:13px 18px;background:#1d2432;border-bottom:1px solid #3b475c;color:#f2f5fa}
+#prevHead b{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#prevBody{flex:1;overflow:auto;margin:0;padding:18px 22px;white-space:pre-wrap;word-break:break-word;font:14px/1.7 ui-monospace,Consolas,"Microsoft YaHei",monospace;color:#e6edf8;background:#101620}
 </style>
 <button id="fab" title="AI 对话批量导出">⬇ 批量导出</button>
 <div id="panel" hidden role="dialog" aria-modal="false" aria-labelledby="panelTitle">
-  <header id="panelHead"><b id="panelTitle">AI 对话与报告批量导出</b><span class="plat" id="platBadge"></span><span class="sp"></span><span class="hint">本地直连 · 不上传</span><button class="sm ghost" id="dockBtn" title="切换悬浮位置" aria-label="切换悬浮位置">⇤ 左侧</button><button class="sm ghost" id="fontBtn" title="切换字号" aria-label="切换字号">A+</button><button class="sm ghost" id="close" title="关闭面板（Esc）" aria-label="关闭面板">✕</button></header>
+  <header id="panelHead"><b id="panelTitle">AI 对话与报告批量导出</b><span class="plat" id="platBadge"></span><span class="sp"></span><button class="sm primary" id="quickCur" title="无需扫描，直接导出当前打开的对话">⚡ 导出当前对话</button><span class="hint">本地直连 · 不上传</span><button class="sm ghost" id="dockBtn" title="切换悬浮位置" aria-label="切换悬浮位置">⇤ 左侧</button><button class="sm ghost" id="fontBtn" title="切换字号" aria-label="切换字号">A+</button><button class="sm ghost" id="close" title="关闭面板（Esc）" aria-label="关闭面板">✕</button></header>
   <div id="cfg">
     <div id="chatgptOnly">
       <div class="row"><span class="lbl">范围</span>
@@ -1154,6 +1225,7 @@ header button{cursor:pointer}
       <option value="updated_desc">最新更新</option><option value="updated_asc">最早更新</option><option value="title_asc">标题 A-Z</option>
     </select>
     <button class="sm ghost" id="selAll">全选</button><button class="sm ghost" id="selNone">清空</button><button class="sm ghost" id="selInv">反选</button>
+    <button class="sm ghost" id="onlyUndone" title="仅显示尚未导出过的对话（增量导出）">仅未导出</button>
     <span id="stat">尚未扫描</span>
   </div>
   <div id="list"></div>
@@ -1185,10 +1257,29 @@ header button{cursor:pointer}
     <div id="failBox"><div class="fh"><b>部分对话导出失败</b><span id="failSummary"></span><span style="flex:1"></span><button class="sm" id="retryFail">仅重试失败项</button><button class="sm ghost" id="failClose">收起</button></div><div id="failList"></div></div>
     <div id="status" role="status" aria-live="polite" aria-atomic="true">已识别当前站点，点击「扫描会话」加载对话列表。</div>
   </div>
-</div>`;
+</div>
+<div id="preview" hidden role="dialog" aria-modal="true" aria-labelledby="prevTitle">
+  <div id="prevCard">
+    <div id="prevHead"><b id="prevTitle">内容预览</b><button class="sm" id="prevCopy">复制 Markdown</button><button class="sm" id="prevDl">下载 MD</button><button class="sm ghost" id="prevClose" aria-label="关闭预览">✕</button></div>
+    <pre id="prevBody"></pre>
+  </div>
+</div>
+<div id="toast" role="status" aria-live="polite"></div>`;
 (document.body || document.documentElement).appendChild(host);
 const $ = id => root.getElementById(id);
 const setStatus = (msg, cls = '') => { const e = $('status'); e.textContent = msg; e.className = cls; };
+let toastTimer = null;
+function toast(msg, ms = 3600) {
+  const el = $('toast'); if (!el) return;
+  el.textContent = msg; el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), ms);
+}
+function showHintOnce() {
+  if (storeGet('cbe2:hint')) return;
+  storeSet('cbe2:hint', '1');
+  toast('入口：页面左侧绿色「批量导出」标签；Alt+Shift+E 可快速开关面板', 5000);
+}
 const setProgress = (p, text = '') => {
   const on = p >= 0;
   $('progRow').classList.toggle('show', on);
@@ -1297,6 +1388,7 @@ function visibleConversations() {
   const pf = $('listProj').value;
   const sort = state.sortBy || $('sortBy').value || 'updated_desc';
   const list = state.conversations.filter(c => {
+    if (state.onlyUndone && state.doneIds.has(c.id)) return false;
     if (pf && (pf === '__root__' ? !!c._projectName : c._projectName !== pf)) return false;
     return !q || (c.title || '').toLowerCase().includes(q) || (c._projectName || '').toLowerCase().includes(q);
   });
@@ -1318,7 +1410,8 @@ function renderList() {
     <div class="item ${state.selected.has(c.id) ? 'sel' : ''}" data-id="${esc(c.id)}">
       <input type="checkbox" ${state.selected.has(c.id) ? 'checked' : ''} aria-label="选择对话：${esc(c.title || '未命名对话')}">
       <div class="meta"><div class="t">${esc(c.title || '未命名对话')}</div>
-      <div class="i">${esc(dayKey(c.update_time) || '无日期')}${PLATFORM === 'chatgpt' ? (c._projectName ? '<span class="tag">' + esc(c._projectName) + '</span>' : '<span class="tag">根目录</span>') : (c._dr ? '<span class="tag">深度研究</span>' : '<span class="tag">Gemini</span>')}${c.is_archived ? '<span class="tag">已归档</span>' : ''}</div></div>
+      <div class="i">${esc(dayKey(c.update_time) || '无日期')}${PLATFORM === 'chatgpt' ? (c._projectName ? '<span class="tag">' + esc(c._projectName) + '</span>' : '<span class="tag">根目录</span>') : (c._dr ? '<span class="tag">深度研究</span>' : '<span class="tag">Gemini</span>')}${c.is_archived ? '<span class="tag">已归档</span>' : ''}${state.doneIds.has(c.id) ? '<span class="tag done">已导出</span>' : ''}</div></div>
+      <button class="sm ghost pv" data-prev="${esc(c.id)}" title="预览此对话内容">预览</button>
     </div>`).join('') + more) || '<div style="text-align:center;color:#a9b6cc;padding:36px">无匹配会话</div>';
   updateSummary();
 }
@@ -1330,8 +1423,10 @@ function setScope(mode) {
 function openPanel() {
   const p = $('panel'); p.hidden = false;
   $('search').focus();
+  showHintOnce();
   if (PLATFORM === 'gemini') { drDetect(true).then(updateSummary); }
   else refreshProjects().then(() => { renderProjectOptions(); updateScopeUI(); updateSummary(); });
+  if (!state.scannedOnce && !state.running && !state.conversations.length) doScan(true);
 }
 function closePanel() {
   if (state.running) { setStatus('导出进行中，请先暂停或取消后再关闭', 'warn'); return; }
@@ -1345,6 +1440,7 @@ $('fontBtn').onclick = () => {
   state.fontStep = (state.fontStep + 1) % FONT_SIZES.length;
   host.style.setProperty('--fs', FONT_SIZES[state.fontStep] + 'px');
   $('fontBtn').textContent = FONT_SIZES[state.fontStep] >= 19 ? 'A-' : 'A+';
+  savePrefs();
 };
 /* 悬浮位置切换：默认左侧贴边，避开 ChatGPT 底部输入框与发送按钮 */
 const DOCKS = [
@@ -1361,7 +1457,34 @@ function applyDock(id) {
   $('dockBtn').title = '悬浮位置：' + d.title + '（点击切换）';
   const p = $('panel');
   p.style.left = p.style.top = p.style.right = p.style.bottom = '';
-  try { localStorage.setItem('cbe2:dock', d.id); } catch (e) {}
+  storeSet('cbe2:dock', d.id);
+  if (typeof savePrefs === 'function') savePrefs();
+}
+function savePrefs() {
+  storeSet(PREF_KEY, JSON.stringify({
+    fmts: [...root.querySelectorAll('.fmt:checked')].map(e => e.value),
+    pack: $('pack').value, concurrency: $('concurrency').value,
+    frontmatter: $('frontmatter').checked, attachments: $('attachments').checked,
+    sortBy: $('sortBy').value, fontStep: state.fontStep, dock: state.dock
+  }));
+}
+function loadPrefs() {
+  let p = {};
+  try { p = JSON.parse(storeGet(PREF_KEY) || '{}') || {}; } catch { p = {}; }
+  if (Array.isArray(p.fmts)) root.querySelectorAll('.fmt').forEach(el => { el.checked = p.fmts.includes(el.value); });
+  if (p.pack) $('pack').value = p.pack;
+  if (p.concurrency) $('concurrency').value = p.concurrency;
+  if (typeof p.frontmatter === 'boolean') $('frontmatter').checked = p.frontmatter;
+  if (typeof p.attachments === 'boolean') $('attachments').checked = p.attachments;
+  if (p.sortBy) { $('sortBy').value = p.sortBy; state.sortBy = p.sortBy; }
+  if (Number.isInteger(p.fontStep)) {
+    state.fontStep = ((p.fontStep % FONT_SIZES.length) + FONT_SIZES.length) % FONT_SIZES.length;
+    host.style.setProperty('--fs', FONT_SIZES[state.fontStep] + 'px');
+    $('fontBtn').textContent = FONT_SIZES[state.fontStep] >= 19 ? 'A-' : 'A+';
+  }
+  applyDock(p.dock || storeGet('cbe2:dock') || 'left');
+  root.querySelectorAll('.fmt,#pack,#concurrency,#frontmatter,#attachments,#sortBy')
+    .forEach(el => el.addEventListener('change', savePrefs));
 }
 $('dockBtn').onclick = () => {
   const i = DOCKS.findIndex(x => x.id === state.dock);
@@ -1369,9 +1492,6 @@ $('dockBtn').onclick = () => {
   applyDock(next.id);
   setStatus('悬浮位置已切换至：' + next.title, 'info');
 };
-let savedDock = 'left';
-try { savedDock = localStorage.getItem('cbe2:dock') || 'left'; } catch (e) {}
-applyDock(savedDock);
 $('refreshProj').onclick = async () => {
   const ok = await refreshProjects();
   renderProjectOptions();
@@ -1403,13 +1523,61 @@ const selectAll = v => { visibleConversations().forEach(c => v ? state.selected.
 $('selAll').onclick = () => { const n = visibleConversations().length; selectAll(true); setStatus(`已选中当前筛选结果中的全部 ${n} 条对话`); };
 $('selNone').onclick = () => selectAll(false);
 $('selInv').onclick = () => { visibleConversations().forEach(c => state.selected.has(c.id) ? state.selected.delete(c.id) : state.selected.add(c.id)); renderList(); };
+$('onlyUndone').onclick = () => {
+  state.onlyUndone = !state.onlyUndone;
+  $('onlyUndone').classList.toggle('onFilter', state.onlyUndone);
+  $('onlyUndone').textContent = state.onlyUndone ? '显示全部' : '仅未导出';
+  resetPaging();
+  renderList();
+  setStatus(state.onlyUndone ? '已过滤掉导出过的对话（增量模式）' : '已显示全部对话');
+};
 $('list').onclick = e => {
   if (e.target.id === 'moreList') { state.listLimit += 100; renderList(); return; }
+  const pv = e.target.closest('[data-prev]');
+  if (pv) { previewConversation(pv.dataset.prev); return; }
   const it = e.target.closest('.item'); if (!it) return;
   const id = it.dataset.id;
   if (e.target.tagName === 'INPUT') e.target.checked ? state.selected.add(id) : state.selected.delete(id);
   else state.selected.has(id) ? state.selected.delete(id) : state.selected.add(id);
   renderList();
+};
+
+/* ---------- 单条预览与当前对话一键导出 ---------- */
+let prevMd = '', prevTitle = '';
+async function previewConversation(id) {
+  const meta = state.metaCache.get(id) || state.conversations.find(c => c.id === id) || { id, title: id };
+  state.previewId = id;
+  $('preview').hidden = false;
+  $('prevTitle').textContent = '预览：' + (meta.title || id);
+  $('prevBody').textContent = '正在读取对话内容…';
+  try {
+    const { conv } = await platformConversation(meta, 'attachments/', 1);
+    prevMd = renderFormat(conv, 'md', { frontmatter: $('frontmatter').checked, meta: true });
+    prevTitle = conv.title || meta.title || id;
+    $('prevTitle').textContent = '预览：' + prevTitle;
+    $('prevBody').textContent = prevMd;
+  } catch (e) {
+    prevMd = '';
+    $('prevBody').textContent = '预览失败：' + e.message;
+  }
+}
+const closePreview = () => { $('preview').hidden = true; state.previewId = null; };
+$('prevClose').onclick = closePreview;
+$('preview').onclick = e => { if (e.target === $('preview')) closePreview(); };
+$('prevCopy').onclick = async () => {
+  if (!prevMd) return;
+  try { await navigator.clipboard.writeText(prevMd); toast('已复制 Markdown 到剪贴板'); }
+  catch { toast('剪贴板不可用，请手动选择文本复制'); }
+};
+$('prevDl').onclick = () => {
+  if (!prevMd) return;
+  dl(new Blob([prevMd], { type: 'text/markdown;charset=utf-8' }), safeName(prevTitle) + '.md');
+};
+$('quickCur').onclick = () => {
+  const cid = currentChatId();
+  if (!cid) { setStatus('当前页面不是对话页，无法一键导出', 'warn'); toast('当前页面不是对话页'); return; }
+  setStatus('正在导出当前对话…', 'info');
+  doExport({ ids: [cid], confirmed: true });
 };
 
 async function addConversationById() {
@@ -1488,6 +1656,7 @@ async function doScan(auto = false) {
       for (const c of items) if (c && c.id) state.metaCache.set(c.id, c);
       syncScopeFromCache('all');
       const drN = state.selected.size && [...state.selected].filter(id => (state.metaCache.get(id) || {})._dr).length;
+      state.scannedOnce = true;
       setStatus(`${auto ? '已同步范围' : '扫描完成'}：${state.conversations.length} 条 Gemini 对话，已选 ${state.selected.size} 条${drN ? `（其中 ${drN} 条深度研究）` : ''}`, 'ok');
       return;
     }
@@ -1531,13 +1700,14 @@ async function doScan(auto = false) {
     for (const c of items) if (c && c.id) state.metaCache.set(c.id, c);
     syncScopeFromCache(mode);
     const projCount = new Set(state.conversations.map(c => c._projectName).filter(Boolean)).size;
+    state.scannedOnce = true;
     setStatus(`${auto ? '已同步范围' : '扫描完成'}：${state.conversations.length} 条对话${projCount ? `（涉及 ${projCount} 个项目）` : ''}，已选 ${state.selected.size} 条${mode === 'conversation' ? '（请逐条勾选需要导出的对话）' : ''}${ok ? `，共识别 ${state.projects.length} 个项目` : ''}`, 'ok');
   } catch (e) {
     setStatus('扫描失败：' + e.message, 'err');
   } finally { $('scan').disabled = false; setProgress(-1); }
 }
 
-async function doExport({ retry = false, confirmed = false } = {}) {
+async function doExport({ retry = false, confirmed = false, ids = null } = {}) {
   if (state.running) return;
   clearTimeout(state.autoScanTimer);
   const fmts = [...root.querySelectorAll('.fmt:checked')].map(e => e.value);
@@ -1546,6 +1716,8 @@ async function doExport({ retry = false, confirmed = false } = {}) {
   if (retry) {
     list = (state.retryIds || []).map(id => state.metaCache.get(id)).filter(Boolean);
     if (!list.length) { setStatus('没有可重试的失败对话', 'warn'); return; }
+  } else if (ids && ids.length) {
+    list = ids.map(id => state.metaCache.get(id) || state.conversations.find(c => c.id === id) || { id, title: id, _projectName: '' });
   } else {
     // 按项目模式：导出前强制以当前勾选项目为准，未扫描过的项目自动补扫
     if (PLATFORM === 'chatgpt' && state.scopeMode === 'project') {
@@ -1578,7 +1750,7 @@ async function doExport({ retry = false, confirmed = false } = {}) {
   state.lastRun = { list, opt, pack, fmts };
   state.running = true; state.paused = false; state.cancelled = false; state.cancelArmed = false;
   state.backoff = 1; state.concurrencyCap = 99; state.startTime = Date.now();
-  state.zipFiles = []; state.merged = []; state.failures = []; state.doneCount = 0; state.totalCount = list.length;
+  state.zipFiles = []; state.merged = []; state.failures = []; state.qualityWarnings = []; state.doneCount = 0; state.totalCount = list.length;
   $('start').disabled = true; $('pause').disabled = false; $('cancel').disabled = false;
   $('cancel').textContent = '取消';
   setProgress(0, `已处理 0/${list.length} · 准备中`);
@@ -1605,6 +1777,9 @@ async function doExport({ retry = false, confirmed = false } = {}) {
               files.push({ name: `${base}.${ext}`, data: renderFormat(conv, f, opt) });
             }
           }
+          const mdOut = files.find(f => f.name.endsWith('.md')) || { data: renderFormat(conv, 'md', opt) };
+          const qw = qualityCheck(mdOut.data);
+          if (qw.length) state.qualityWarnings.push({ id: meta.id, title: meta.title, issues: qw });
           results[i] = { ok: true, conv, files, attEntries, proj, base };
         } catch (e) {
           if (e.message === '__CANCELLED__') throw e;
@@ -1626,14 +1801,20 @@ async function doExport({ retry = false, confirmed = false } = {}) {
     await Promise.all(Array.from({ length: Math.min(concurrency, list.length) }, () => worker()));
     if (state.cancelled) throw new Error('__CANCELLED__');
     // 按原始顺序汇总，避免并发文件名去重竞态
-    const used = new Set();
+    const used = new Set(), records = [];
     for (const r of results) {
       if (!r || !r.ok) continue;
       if (pack === 'files') {
-        for (const f of r.files) state.zipFiles.push({ name: uniquePath(f.name, used), data: f.data });
+        for (const f of r.files) {
+          const actual = uniquePath(f.name, used);
+          state.zipFiles.push({ name: actual, data: f.data });
+          if (f.name.endsWith('.md')) r.mdFile = actual;
+        }
         for (const a of r.attEntries) state.zipFiles.push({ name: uniquePath(`${r.base}/attachments/${a.name}`, used), data: a.data });
       } else state.merged.push({ conv: r.conv, attEntries: r.attEntries, proj: r.proj });
+      records.push({ ok: true, id: r.conv.id, title: r.conv.title, project: r.proj, file: r.mdFile || '' });
     }
+    for (const f of state.failures) records.push({ ok: false, id: f.id, title: f.title, reason: f.reason });
     const stamp = new Date().toISOString().slice(0, 10);
     setStatus('正在生成 ZIP…');
     if (pack === 'merged') {
@@ -1654,16 +1835,25 @@ async function doExport({ retry = false, confirmed = false } = {}) {
         for (const a of attEntries) state.zipFiles.push({ name: uniquePath(`${proj}/attachments/${a.name}`, usedM), data: a.data });
       }
     }
+    if (pack === 'merged' && fmts.includes('md')) {
+      const mergedMd = `${PLATFORM}-export-${stamp}.md`;
+      records.forEach(r => { if (r.ok) r.file = mergedMd; });
+    }
+    state.zipFiles.push({ name: 'index.md', data: buildIndexMd(records, stamp) });
+    const durationSec = Math.round((Date.now() - state.startTime) / 1000);
     state.zipFiles.push({
       name: '_export-report.json',
       data: JSON.stringify({
-        exported_at: new Date().toISOString(), total: state.totalCount,
+        exported_at: new Date().toISOString(), duration_sec: durationSec, total: state.totalCount,
         succeeded: state.totalCount - state.failures.length, failed: state.failures.length,
-        formats: fmts, projects: state.projects, failures: state.failures
+        formats: fmts, projects: state.projects, failures: state.failures,
+        quality_warnings: state.qualityWarnings
       }, null, 2)
     });
     const blob = await createZip(state.zipFiles);
     dl(blob, `${PLATFORM}-export-${stamp}.zip`);
+    markExported(records.filter(r => r.ok).map(r => r.id));
+    renderList();
     if (state.failures.length) {
       state.retryIds = state.failures.map(f => f.id);
       $('failSummary').textContent = `${state.failures.length} 条未导出`;
@@ -1671,7 +1861,8 @@ async function doExport({ retry = false, confirmed = false } = {}) {
         (state.failures.length > 20 ? `<div>… 其余 ${state.failures.length - 20} 条详见 ZIP 内 _export-report.json</div>` : '');
       $('failBox').classList.add('show');
     } else { state.retryIds = null; $('failBox').classList.remove('show'); }
-    setStatus(`导出完成：${state.totalCount - state.failures.length}/${state.totalCount} 条，ZIP ${(blob.size / 1048576).toFixed(2)} MB${state.failures.length ? `，${state.failures.length} 条失败可点「仅重试失败项」` : ''}`, state.failures.length ? 'warn' : 'ok');
+    const qTxt = state.qualityWarnings.length ? `，${state.qualityWarnings.length} 条内容有质量提示（详见 _export-report.json）` : '';
+    setStatus(`导出完成：${state.totalCount - state.failures.length}/${state.totalCount} 条 · ${durationSec} 秒 · ZIP ${(blob.size / 1048576).toFixed(2)} MB${state.failures.length ? `，${state.failures.length} 条失败可点「仅重试失败项」` : ''}${qTxt}`, state.failures.length ? 'warn' : 'ok');
   } catch (e) {
     setStatus(e.message === '__CANCELLED__' ? '已取消导出（未生成 ZIP，已完成的对话未打包）' : '导出失败：' + e.message, 'err');
   } finally {
@@ -1764,6 +1955,8 @@ $('drBatchPdf').onclick = async () => {
 $('gemScope').onchange = updateSummary;
 $('drOnly').onchange = () => syncScopeFromCache('all');
 
+loadDone();
+loadPrefs();
 updateScopeUI();
 renderProjectOptions();
 updateSummary();
@@ -1792,8 +1985,14 @@ $('cancel').onclick = () => {
   clearTimeout(cancelTimer);
   state.cancelled = true; state.paused = false;
 };
-/* 键盘快捷键：Esc 关闭面板、/ 聚焦搜索（Nielsen #7 / WCAG 2.1.1） */
+/* 键盘快捷键：Alt+Shift+E 开关面板、Esc 关闭预览/面板、/ 聚焦搜索（Nielsen #7 / WCAG 2.1.1） */
 document.addEventListener('keydown', e => {
+  if (e.altKey && e.shiftKey && (e.key === 'E' || e.key === 'e')) {
+    e.preventDefault();
+    $('panel').hidden ? openPanel() : closePanel();
+    return;
+  }
+  if (!$('preview').hidden && e.key === 'Escape') { e.preventDefault(); closePreview(); return; }
   if (!$('panel').hidden && e.key === 'Escape') {
     if (state.running) { setStatus('导出进行中，请先暂停或取消后再关闭', 'warn'); return; }
     e.preventDefault(); closePanel();
@@ -1829,6 +2028,8 @@ window.__CBE2__ = {
   PLATFORM, parseDetail, renderFormat, createZip, collectAttachments, extractContent, cleanText,
   geminiDecode, geminiBuildBody, geminiExtractBlocks, geminiToConversation, geminiListConversations,
   drExtractDOM, drFromConversation, drIsReportConv, drPrintReports, drDownloadMd,
-  getFailures: () => state.failures
+  qualityCheck, buildIndexMd, markExported,
+  getFailures: () => state.failures,
+  getDoneIds: () => [...state.doneIds]
 };
 })();

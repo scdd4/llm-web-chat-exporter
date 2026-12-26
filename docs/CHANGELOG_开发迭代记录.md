@@ -18,6 +18,7 @@
 | iter-07 | v1.4.0 | 2026-12-26 20:51:52 | `033ee871aa835016@v59` | 64333 | `7ccabfced813` |
 | iter-08 | v1.4.1 | 2026-12-27 02:21:45 | `033ee871aa835016@v65` | 66428 | `798201158212` |
 | iter-09 | v2.0.0 | 2026-12-27 02:50:26 | `033ee871aa835016@v108` | 102493 | `04ae1d131faf` |
+| iter-10 | v2.1.0 | 2026-12-27 04:25:01 | `033ee871aa835016@v140` | 113828 | `f0ae634e1604` |
 
 
 ## iter-01 · v1.0.0 — 直连已登录会话的 ChatGPT 批量导出首版
@@ -110,3 +111,13 @@
 - Gemini 适配器：batchexecute observe-replay 学习 MaZiqc 列表 / hNvQHb 内容模板、_reqid 递增、at/bl/f.sid 兜底
 - 解析提问/回答/思考过程，支持分页扫描、当前对话、指定链接、日期过滤、仅深度研究报告筛选与 4 并发 ZIP
 - Deep Research：DOM 提取 structured-content-container[data-test-id="deep-research-block"] .markdown-main-panel，展开 sources-carousel-inline 来源为 [n](url)，支持单篇/批量 MD 与本地打印 PDF
+
+
+## iter-10 · v2.1.0 — 功能增强与自动更新地址接入
+
+- 真实时间：2026-12-27 04:25:01 +0800
+- 源码快照：`033ee871aa835016@v140` · 113828 字节 · SHA256 `f0ae634e1604e0c446cbe1e590a0fa323a5be400f9892450b8b785c5795b8537`
+- 触发需求：以后都只用暴力猴的脚本，另外给我优化使用体验，你思考，参考其他的工具，能不能加功能
+- 新增「⚡ 导出当前对话」、单条内容预览（复制 Markdown / 下载 MD）、仅未导出增量筛选与「已导出」徽章
+- ZIP 内生成 index.md 项目分组目录索引；新增质量自检与设置持久化
+- 新增 @updateURL / @downloadURL 自动更新（先指向本地稳定服务，随后切至公网域名）
