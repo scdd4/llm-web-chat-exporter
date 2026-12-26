@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         ChatGPT 会话批量导出（直连已登录会话）
 // @namespace    https://workbuddy.local/chatgpt-export
-// @version      2.1.0
-// @description  自动识别 ChatGPT / Gemini：按项目或逐条批量导出对话为 Markdown / HTML / JSON / TXT；Gemini 额外支持 Deep Research 报告导出为 MD 与 PDF。新增当前对话一键导出、内容预览、增量导出、目录索引、设置记忆与质量自检。全程本地处理，零外部依赖。
+// @version      2.2.0
+// @description  自动识别 ChatGPT / Gemini：按项目或逐条批量导出对话为 Markdown / HTML / JSON / TXT；Gemini 额外支持 Deep Research 报告导出为 MD 与 PDF。支持当前对话一键导出、内容预览、增量导出、目录索引、设置记忆与质量自检。v2.2.0 改用顶栏居中标准入口与居中弹出面板，并加固页面挂载。全程本地处理，零外部依赖。
 // @author       WorkBuddy
 // @match        https://chatgpt.com/*
 // @match        https://chat.openai.com/*
@@ -136,6 +136,16 @@ function dl(blob, name) {
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
+/* ---------- Trusted Types 兼容（Gemini 强制 require-trusted-types-for 'script'） ---------- */
+let ttPolicy = null;
+try {
+  if (window.trustedTypes && typeof trustedTypes.createPolicy === 'function') {
+    try { ttPolicy = trustedTypes.createPolicy('cbe2-html', { createHTML: s => String(s) }); }
+    catch { try { ttPolicy = trustedTypes.getPolicy('cbe2-html'); } catch {} }
+  }
+} catch {}
+const safeHTML = html => ttPolicy ? ttPolicy.createHTML(html) : html;
+const setHTML = (el, html) => { el.innerHTML = safeHTML(html); };
 /* ---------- 本地偏好、增量记录与导出质量自检 ---------- */
 const storeGet = k => { try { return localStorage.getItem(k); } catch { return null; } };
 const storeSet = (k, v) => { try { localStorage.setItem(k, v); return true; } catch { return false; } };
@@ -1024,7 +1034,7 @@ blockquote{border-left:3px solid #94a3b8;margin:0;padding:2px 12px;color:#475569
 img{max-width:100%}.cbe-break{break-after:page;page-break-after:always}
 @media screen{body{max-width:860px;margin:30px auto;padding:0 24px}}`;
   w.document.open();
-  w.document.write(`<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><title>${esc(reports[0].title)}${reports.length > 1 ? ' 等 ' + reports.length + ' 篇' : ''}</title><style>${style}</style></head><body>${articles}</body></html>`);
+  w.document.write(safeHTML(`<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><title>${esc(reports[0].title)}${reports.length > 1 ? ' 等 ' + reports.length + ' 篇' : ''}</title><style>${style}</style></head><body>${articles}</body></html>`));
   w.document.close();
   setTimeout(() => { try { w.focus(); w.print(); } catch (e) { console.warn(TAG, '打印调用失败', e); } }, 350);
   return true;
@@ -1057,7 +1067,7 @@ host.id = 'cbe2-host';
 host.dataset.platform = PLATFORM;
 host.style.cssText = 'all:initial;position:fixed;z-index:2147483000;top:0;left:0;';
 const root = host.attachShadow({ mode: 'closed' });
-root.innerHTML = `
+setHTML(root, `
 <style>
 :host{--fs:15px;all:initial;color-scheme:dark;font:var(--fs)/1.6 -apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;color:#f2f5fa}
 *{box-sizing:border-box}
@@ -1065,13 +1075,16 @@ root.innerHTML = `
 #fab:hover{filter:brightness(1.12)}
 #panel{position:fixed;width:min(680px,calc(100vw - 84px));max-width:calc(100vw - 36px);height:min(820px,calc(100vh - 84px));background:#151b26;border:1px solid #3b475c;border-radius:14px;box-shadow:0 18px 60px rgba(0,0,0,.6);display:flex;flex-direction:column;overflow:hidden}
 #panel[hidden]{display:none}
-/* 悬浮停靠位置：默认左侧贴边细标签，避开对话输入框与发送按钮 */
+/* 优选位置：顶栏居中标准工具栏按钮 + 居中弹出面板；避开侧栏、头像与底部输入区 */
+:host([data-dock="toolbar"]) #fab{left:50%;top:12px;right:auto;bottom:auto;transform:translateX(-50%);padding:7px 18px;min-height:36px;font-size:.9em;display:inline-flex;align-items:center;gap:7px;white-space:nowrap;box-shadow:0 3px 14px rgba(0,0,0,.35),0 0 0 2px rgba(22,184,141,.25)}
+:host([data-dock="toolbar"]) #panel{left:50%;top:58px;right:auto;bottom:auto;transform:translateX(-50%)}
+:host([data-dock="toolbar"][data-dragged="1"]) #panel{transform:none}
+:host([data-dock="right"]) #fab{right:0;top:50%;left:auto;bottom:auto;transform:translateY(-50%);writing-mode:vertical-rl;text-orientation:upright;letter-spacing:4px;border-radius:12px 0 0 12px;border-right:0;padding:18px 11px;font-size:.96em;min-height:150px;display:flex;align-items:center;justify-content:center}
+:host([data-dock="right"]) #panel{right:48px;top:64px;left:auto;bottom:auto}
 :host([data-dock="left"]) #fab{left:0;top:50%;right:auto;bottom:auto;transform:translateY(-50%);writing-mode:vertical-rl;text-orientation:upright;letter-spacing:4px;border-radius:0 12px 12px 0;border-left:0;padding:18px 11px;font-size:.96em;min-height:150px;display:flex;align-items:center;justify-content:center}
 :host([data-dock="left"]) #panel{left:48px;top:64px;right:auto;bottom:auto}
 :host([data-dock="topright"]) #fab{right:18px;top:64px;left:auto;bottom:auto}
 :host([data-dock="topright"]) #panel{right:18px;top:116px;left:auto;bottom:auto}
-:host([data-dock="topleft"]) #fab{left:18px;top:64px;right:auto;bottom:auto}
-:host([data-dock="topleft"]) #panel{left:18px;top:116px;right:auto;bottom:auto}
 :host([data-dock="bottomleft"]) #fab{left:18px;bottom:18px;right:auto;top:auto}
 :host([data-dock="bottomleft"]) #panel{left:18px;bottom:74px;right:auto;top:auto}
 header{padding:14px 18px;background:#1d2432;border-bottom:1px solid #3b475c;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
@@ -1168,8 +1181,8 @@ header button{cursor:pointer}
 .item:hover .pv,.item:focus-within .pv{opacity:1}
 button.onFilter{background:#2563eb;border-color:#2563eb;color:#fff}
 /* 首次进入提示（不遮挡输入区，自动消失） */
-#toast{position:fixed;z-index:2147483200;left:50%;top:18px;transform:translateX(-50%);background:#1d4ed8;color:#fff;border:1px solid #8ab4ff;border-radius:10px;padding:10px 16px;font-size:.86em;font-weight:600;box-shadow:0 10px 34px rgba(0,0,0,.5);max-width:min(560px,calc(100vw - 40px));pointer-events:none;opacity:0;transition:opacity .25s,top .25s}
-#toast.show{opacity:1;top:24px}
+#toast{position:fixed;z-index:2147483200;left:50%;top:58px;transform:translateX(-50%);background:#1d4ed8;color:#fff;border:1px solid #8ab4ff;border-radius:10px;padding:10px 16px;font-size:.86em;font-weight:600;box-shadow:0 10px 34px rgba(0,0,0,.5);max-width:min(560px,calc(100vw - 40px));pointer-events:none;opacity:0;transition:opacity .25s,top .25s}
+#toast.show{opacity:1;top:62px}
 /* 单条内容预览层 */
 #preview{position:fixed;inset:0;z-index:2147483100;background:rgba(7,11,18,.72);display:flex;align-items:center;justify-content:center;padding:24px}
 #preview[hidden]{display:none}
@@ -1178,7 +1191,7 @@ button.onFilter{background:#2563eb;border-color:#2563eb;color:#fff}
 #prevHead b{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #prevBody{flex:1;overflow:auto;margin:0;padding:18px 22px;white-space:pre-wrap;word-break:break-word;font:14px/1.7 ui-monospace,Consolas,"Microsoft YaHei",monospace;color:#e6edf8;background:#101620}
 </style>
-<button id="fab" title="AI 对话批量导出">⬇ 批量导出</button>
+<button id="fab" title="AI 对话批量导出（Alt+Shift+E）" aria-label="打开 AI 对话批量导出面板"><span aria-hidden="true">⇩</span><span>批量导出</span></button>
 <div id="panel" hidden role="dialog" aria-modal="false" aria-labelledby="panelTitle">
   <header id="panelHead"><b id="panelTitle">AI 对话与报告批量导出</b><span class="plat" id="platBadge"></span><span class="sp"></span><button class="sm primary" id="quickCur" title="无需扫描，直接导出当前打开的对话">⚡ 导出当前对话</button><span class="hint">本地直连 · 不上传</span><button class="sm ghost" id="dockBtn" title="切换悬浮位置" aria-label="切换悬浮位置">⇤ 左侧</button><button class="sm ghost" id="fontBtn" title="切换字号" aria-label="切换字号">A+</button><button class="sm ghost" id="close" title="关闭面板（Esc）" aria-label="关闭面板">✕</button></header>
   <div id="cfg">
@@ -1264,8 +1277,18 @@ button.onFilter{background:#2563eb;border-color:#2563eb;color:#fff}
     <pre id="prevBody"></pre>
   </div>
 </div>
-<div id="toast" role="status" aria-live="polite"></div>`;
-(document.body || document.documentElement).appendChild(host);
+<div id="toast" role="status" aria-live="polite"></div>`);
+/* 挂载加固：document-start 时 body 尚未创建，且站点首屏渲染可能替换容器 */
+function ensureMounted() {
+  const parent = document.body || document.documentElement;
+  if (parent && host.parentNode !== parent) parent.appendChild(host);
+  return host.isConnected;
+}
+ensureMounted();
+document.addEventListener('DOMContentLoaded', ensureMounted, { once: true });
+window.addEventListener('load', ensureMounted, { once: true });
+setInterval(() => { if (!host.isConnected) ensureMounted(); }, 2000);
+window.__CBE2_MOUNTED__ = () => host.isConnected;
 const $ = id => root.getElementById(id);
 const setStatus = (msg, cls = '') => { const e = $('status'); e.textContent = msg; e.className = cls; };
 let toastTimer = null;
@@ -1278,7 +1301,7 @@ function toast(msg, ms = 3600) {
 function showHintOnce() {
   if (storeGet('cbe2:hint')) return;
   storeSet('cbe2:hint', '1');
-  toast('入口：页面左侧绿色「批量导出」标签；Alt+Shift+E 可快速开关面板', 5000);
+  toast('入口：页面顶部正中绿色「⇩ 批量导出」按钮；Alt+Shift+E 可快速开关面板', 5000);
 }
 const setProgress = (p, text = '') => {
   const on = p >= 0;
@@ -1339,7 +1362,7 @@ function renderProjectOptions() {
     const n = counts.get(p.name) || 0;
     rows.push(`<label><input type="checkbox" class="pchk" value="${esc(p.id)}" ${chosen.has(p.id) ? 'checked' : ''}><span class="pname">${esc(p.name)}</span>${n ? `<span class="pcount">${n} 条</span>` : ''}</label>`);
   }
-  $('projList').innerHTML = rows.join('') || '<div class="hint">暂无项目，可点「刷新项目」重试</div>';
+  setHTML($('projList'), rows.join('') || '<div class="hint">暂无项目，可点「刷新项目」重试</div>');
 }
 function updateScopeUI() {
   $('platBadge').textContent = PLATFORM_LABEL;
@@ -1372,15 +1395,15 @@ function updateSummary() {
   const scope = PLATFORM === 'gemini'
     ? ($('gemScope').value === 'current' ? '当前对话' : '全部对话') + ($('drOnly').checked ? ' · 仅DR报告' : '')
     : { project: '按项目', conversation: '按对话', all: '全部' }[state.scopeMode];
-  $('summary').innerHTML = `将导出 <b>${n}</b> 条对话 · ${esc(scope)} · ${esc(fmts)} · ${conc} 并发${PLATFORM === 'chatgpt' && $('attachments').checked ? ' · 含附件' : ''}`;
+  setHTML($('summary'), `将导出 <b>${n}</b> 条对话 · ${esc(scope)} · ${esc(fmts)} · ${conc} 并发${PLATFORM === 'chatgpt' && $('attachments').checked ? ' · 含附件' : ''}`);
   return n;
 }
 function updateListProjOptions() {
   const sel = $('listProj'), prev = sel.value;
   const names = [...new Set(state.conversations.map(c => c._projectName).filter(Boolean))];
-  sel.innerHTML = '<option value="">全部项目</option>' +
+  setHTML(sel, '<option value="">全部项目</option>' +
     (state.conversations.some(c => !c._projectName) ? '<option value="__root__">仅根目录对话</option>' : '') +
-    names.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join('');
+    names.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join(''));
   sel.value = [...sel.options].some(o => o.value === prev) ? prev : '';
 }
 function visibleConversations() {
@@ -1406,13 +1429,13 @@ function renderList() {
   const list = all.slice(0, limit);
   $('stat').textContent = `${all.length} / ${state.conversations.length} 条 · 已选 ${state.selected.size}`;
   const more = all.length > limit ? `<button class="sm ghost" id="moreList">显示更多（还有 ${all.length - limit} 条）</button>` : '';
-  $('list').innerHTML = (list.map(c => `
+  setHTML($('list'), (list.map(c => `
     <div class="item ${state.selected.has(c.id) ? 'sel' : ''}" data-id="${esc(c.id)}">
       <input type="checkbox" ${state.selected.has(c.id) ? 'checked' : ''} aria-label="选择对话：${esc(c.title || '未命名对话')}">
       <div class="meta"><div class="t">${esc(c.title || '未命名对话')}</div>
       <div class="i">${esc(dayKey(c.update_time) || '无日期')}${PLATFORM === 'chatgpt' ? (c._projectName ? '<span class="tag">' + esc(c._projectName) + '</span>' : '<span class="tag">根目录</span>') : (c._dr ? '<span class="tag">深度研究</span>' : '<span class="tag">Gemini</span>')}${c.is_archived ? '<span class="tag">已归档</span>' : ''}${state.doneIds.has(c.id) ? '<span class="tag done">已导出</span>' : ''}</div></div>
       <button class="sm ghost pv" data-prev="${esc(c.id)}" title="预览此对话内容">预览</button>
-    </div>`).join('') + more) || '<div style="text-align:center;color:#a9b6cc;padding:36px">无匹配会话</div>';
+    </div>`).join('') + more) || '<div style="text-align:center;color:#a9b6cc;padding:36px">无匹配会话</div>');
   updateSummary();
 }
 function setScope(mode) {
@@ -1442,19 +1465,21 @@ $('fontBtn').onclick = () => {
   $('fontBtn').textContent = FONT_SIZES[state.fontStep] >= 19 ? 'A-' : 'A+';
   savePrefs();
 };
-/* 悬浮位置切换：默认左侧贴边，避开 ChatGPT 底部输入框与发送按钮 */
+/* 悬浮位置切换：默认顶栏居中标准按钮，避开侧栏、头像与底部输入区 */
 const DOCKS = [
-  { id: 'left', label: '左侧', title: '左侧贴边（避开对话输入区）' },
+  { id: 'toolbar', label: '顶栏', title: '顶栏居中工具栏按钮（优选，居中弹出面板）' },
+  { id: 'right', label: '右侧', title: '右侧贴边竖排标签' },
+  { id: 'left', label: '左侧', title: '左侧贴边竖排标签' },
   { id: 'topright', label: '右上', title: '右上角' },
-  { id: 'topleft', label: '左上', title: '左上角' },
   { id: 'bottomleft', label: '左下', title: '左下角' }
 ];
 function applyDock(id) {
   const d = DOCKS.find(x => x.id === id) || DOCKS[0];
   state.dock = d.id;
   host.setAttribute('data-dock', d.id);
+  host.removeAttribute('data-dragged');
   $('dockBtn').textContent = '⇤ ' + d.label;
-  $('dockBtn').title = '悬浮位置：' + d.title + '（点击切换）';
+  $('dockBtn').title = '入口位置：' + d.title + '（点击切换）';
   const p = $('panel');
   p.style.left = p.style.top = p.style.right = p.style.bottom = '';
   storeSet('cbe2:dock', d.id);
@@ -1482,7 +1507,10 @@ function loadPrefs() {
     host.style.setProperty('--fs', FONT_SIZES[state.fontStep] + 'px');
     $('fontBtn').textContent = FONT_SIZES[state.fontStep] >= 19 ? 'A-' : 'A+';
   }
-  applyDock(p.dock || storeGet('cbe2:dock') || 'left');
+  /* v2.2.0 起统一迁移到顶栏居中优选位置；迁移后尊重用户手动切换 */
+  const migrated = storeGet('cbe2:dockv2') === '1';
+  applyDock(migrated ? (p.dock || storeGet('cbe2:dock') || 'toolbar') : 'toolbar');
+  storeSet('cbe2:dockv2', '1');
   root.querySelectorAll('.fmt,#pack,#concurrency,#frontmatter,#attachments,#sortBy')
     .forEach(el => el.addEventListener('change', savePrefs));
 }
@@ -1857,8 +1885,8 @@ async function doExport({ retry = false, confirmed = false, ids = null } = {}) {
     if (state.failures.length) {
       state.retryIds = state.failures.map(f => f.id);
       $('failSummary').textContent = `${state.failures.length} 条未导出`;
-      $('failList').innerHTML = state.failures.slice(0, 20).map(f => `<div title="${esc(f.reason)}">${esc(f.title || f.id)} — ${esc(f.reason)}</div>`).join('') +
-        (state.failures.length > 20 ? `<div>… 其余 ${state.failures.length - 20} 条详见 ZIP 内 _export-report.json</div>` : '');
+      setHTML($('failList'), state.failures.slice(0, 20).map(f => `<div title="${esc(f.reason)}">${esc(f.title || f.id)} — ${esc(f.reason)}</div>`).join('') +
+        (state.failures.length > 20 ? `<div>… 其余 ${state.failures.length - 20} 条详见 ZIP 内 _export-report.json</div>` : ''));
       $('failBox').classList.add('show');
     } else { state.retryIds = null; $('failBox').classList.remove('show'); }
     const qTxt = state.qualityWarnings.length ? `，${state.qualityWarnings.length} 条内容有质量提示（详见 _export-report.json）` : '';
@@ -2006,6 +2034,7 @@ document.addEventListener('keydown', e => {
   head.addEventListener('mousedown', e => {
     if (e.target.closest('button') || e.button !== 0) return;
     const r = panel.getBoundingClientRect();
+    host.setAttribute('data-dragged', '1');
     panel.style.left = r.left + 'px'; panel.style.top = r.top + 'px';
     panel.style.right = 'auto'; panel.style.bottom = 'auto';
     state.drag = { x: e.clientX, y: e.clientY, l: r.left, t: r.top };
