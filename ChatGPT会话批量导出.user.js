@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         ChatGPT 会话批量导出（直连已登录会话）
 // @namespace    https://workbuddy.local/chatgpt-export
-// @version      1.0.0
-// @description  在已登录的 chatgpt.com 页面批量拉取全部/指定项目对话，导出 Markdown / HTML / JSON / TXT 与附件，打包 ZIP；全程本地处理，零外部依赖。
+// @version      1.1.0
+// @description  在已登录的 chatgpt.com 页面批量拉取全部/项目/当前对话，导出 Markdown / HTML / JSON / TXT 与附件，打包 ZIP；全程本地处理，零外部依赖。
 // @author       WorkBuddy
 // @match        https://chatgpt.com/*
 // @match        https://chat.openai.com/*
@@ -18,10 +18,12 @@ const FENCE = String.fromCharCode(96).repeat(3);
 const STORE_PREFIX = 'cbe2:detail:';
 const state = {
   token: null, accountId: null, backoff: 1, streak: 0,
-  projects: [], conversations: [], selected: new Set(), activeId: null,
+  projects: [], conversations: [], selected: new Set(),
   running: false, paused: false, cancelled: false,
-  zipFiles: [], failures: [], doneCount: 0, totalCount: 0
+  zipFiles: [], merged: null, failures: [], doneCount: 0, totalCount: 0,
+  fontStep: 0
 };
+const FONT_SIZES = [15, 17, 19];
 
 /* ---------- 尽早捕获页面请求中的 Authorization / account-id ---------- */
 (function hookFetch() {
@@ -51,7 +53,6 @@ const state = {
 
 /* ---------- 基础工具 ---------- */
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const dec = new TextDecoder('utf-8');
 const enc = new TextEncoder();
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const escYaml = s => '"' + String(s ?? '').replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n') + '"';
@@ -63,6 +64,10 @@ const fmtDate = ts => {
 };
 const dayKey = ts => fmtDate(ts).slice(0, 10);
 const tsToMs = ts => !ts ? 0 : (typeof ts === 'number' ? (ts > 1e11 ? ts : ts * 1000) : (new Date(ts).getTime() || 0));
+const cleanText = s => String(s || '')
+  .replace(/[\uE000-\uF8FF]/g, '')              // ChatGPT 引用标记私有区字符
+  .replace(/citeturn[0-9A-Za-z_-]*/g, '')       // citeturnNsearchM 残留
+  .replace(/[ \t]{3,}/g, '  ');
 function uniquePath(name, used) {
   let n = name, i = 2;
   const dot = name.lastIndexOf('.');
@@ -144,7 +149,7 @@ async function getToken() {
   return state.token;
 }
 function smartDelay(kind) {
-  const d = { LIST: [500, 1100], DETAIL: [600, 1400], FILE: [200, 500] }[kind] || [600, 1400];
+  const d = { LIST: [400, 900], DETAIL: [500, 1200], FILE: [180, 420] }[kind] || [500, 1200];
   return sleep(Math.round((d[0] + Math.random() * (d[1] - d[0])) * state.backoff));
 }
 async function api(path, opts = {}, retries = 3) {
@@ -173,26 +178,44 @@ async function checkPause() {
   while (state.paused && !state.cancelled) await sleep(200);
   if (state.cancelled) throw new Error('__CANCELLED__');
 }
-async function refreshProjects() {
-  const links = document.querySelectorAll('nav a[href*="/g/g-p-"]');
-  const seen = new Set(); state.projects = [];
-  links.forEach(a => {
-    const m = (a.getAttribute('href') || '').match(/\/g\/(g-p-[a-f0-9]+)/);
-    const name = (a.textContent || '').trim();
-    if (m && name && !seen.has(m[1])) { seen.add(m[1]); state.projects.push({ id: m[1], name }); }
-  });
-  // 兼容旧版 /project/ 前缀
-  document.querySelectorAll('nav a[href*="/project/"]').forEach(a => {
-    const m = (a.getAttribute('href') || '').match(/\/project\/([^/?#]+)/);
-    const name = (a.textContent || '').trim();
-    if (m && name && !seen.has(m[1])) { seen.add(m[1]); state.projects.push({ id: m[1], name }); }
-  });
+function currentChatId() {
+  const m = location.pathname.match(/\/c\/([a-zA-Z0-9-]{8,})/);
+  return m ? m[1] : null;
 }
-async function fetchAllList(dateFrom, dateTo) {
+async function refreshProjects() {
+  // 通过项目接口获取真实项目列表，避免把侧栏对话标题误当作项目
+  try {
+    const r = await api('/backend-api/gizmos/snorlax/sidebar?conversations_per_gizmo=1&owned_only=true');
+    if (r.ok) {
+      const j = await r.json();
+      const items = Array.isArray(j.items) ? j.items : (Array.isArray(j.gizmos) ? j.gizmos : []);
+      const out = [], seen = new Set();
+      for (const it of items) {
+        const g = it.gizmo || it;
+        const name = g?.display?.name || g?.name || g?.title;
+        if (g?.id && name && !seen.has(g.id)) { seen.add(g.id); out.push({ id: g.id, name }); }
+      }
+      if (out.length) { state.projects = out; return true; }
+    }
+  } catch (e) { console.warn(TAG, '项目列表接口不可用', e); }
+  // 严格 DOM 兜底：仅匹配项目自身链接 /g/g-p-xxx，排除项目内对话 /g/g-p-xxx/c/...
+  const out = [], seen = new Set();
+  document.querySelectorAll('a[href^="/g/g-p-"]').forEach(a => {
+    const href = a.getAttribute('href') || '';
+    if (href.includes('/c/')) return;
+    const m = href.match(/^\/g\/(g-p-[a-f0-9]+)/);
+    const name = (a.textContent || '').trim();
+    if (m && name && !seen.has(m[1])) { seen.add(m[1]); out.push({ id: m[1], name }); }
+  });
+  state.projects = out;
+  return out.length > 0;
+}
+async function fetchAllList(dateFrom, dateTo, archived = false) {
   const all = []; let offset = 0, total = Infinity;
   while (offset < total) {
     await checkPause();
-    const r = await api(`/backend-api/conversations?offset=${offset}&limit=100&order=updated`);
+    const url = `/backend-api/conversations?offset=${offset}&limit=100&order=updated${archived ? '&is_archived=true' : ''}`;
+    const r = await api(url);
     if (!r.ok) throw new Error(`会话列表请求失败：HTTP ${r.status}`);
     const data = await r.json();
     total = data.total || 0;
@@ -205,7 +228,7 @@ async function fetchAllList(dateFrom, dateTo) {
       if (!dateTo || u <= dateTo) all.push(c);
     }
     offset += items.length;
-    setStatus(`扫描全部会话：${all.length} / ${total || '?'}`, 'info');
+    setStatus(`扫描${archived ? '归档' : '全部'}会话：${all.length} / ${total || '?'}`, 'info');
     if (stop || offset >= total) break;
     await smartDelay('LIST');
   }
@@ -266,29 +289,31 @@ async function fetchAttachment(fileId) {
   return new Uint8Array(await r.arrayBuffer());
 }
 
-/* ---------- 对话解析与格式化（与离线版一致） ---------- */
+/* ---------- 对话解析与格式化 ---------- */
 function extractContent(content, attMap, attPrefix = 'attachments/') {
   if (!content) return '';
-  if (typeof content === 'string') return content;
+  if (typeof content === 'string') return cleanText(content);
   const ct = content.content_type || content.type || '';
+  if (ct === 'thoughts' || ct === 'reasoning_recap' || ct === 'tool_uses' ||
+      ct === 'tether_browsing_display' || ct === 'browsing') return '';
   const parts = content.parts;
-  if (ct === 'text' && Array.isArray(parts)) return parts.map(p => typeof p === 'string' ? p : (p?.text || '')).join('');
+  if (ct === 'text' && Array.isArray(parts)) return cleanText(parts.map(p => typeof p === 'string' ? p : (p?.text || '')).join(''));
   if (ct === 'multimodal_text' && Array.isArray(parts)) {
-    return parts.map(p => {
+    return cleanText(parts.map(p => {
       if (typeof p === 'string') return p;
+      if (p?.content_type === 'audio_transcription') return p.text || '';
       if (p?.content_type === 'image_asset_pointer' || p?.asset_pointer) {
         const fid = (p.asset_pointer || '').split('/').pop();
         const hit = attMap?.get(fid);
         return hit ? `![图片](<${attPrefix}${hit}>)` : `[图片: ${fid || 'asset'}]`;
       }
       return p?.text || (p?.content_type ? `[${p.content_type}]` : '');
-    }).filter(Boolean).join('\n');
+    }).filter(Boolean).join('\n'));
   }
   if (ct === 'code') return `${FENCE}${content.language || ''}\n${content.text || ''}\n${FENCE}`;
   if (ct === 'execution_output') return `${FENCE}\n${content.text || ''}\n${FENCE}`;
-  if (ct === 'tool_uses' || ct === 'tether_browsing_display' || ct === 'browsing') return '';
-  if (Array.isArray(parts)) return parts.map(p => typeof p === 'string' ? p : (p?.text || '')).join('');
-  return typeof content.text === 'string' ? content.text : '';
+  if (Array.isArray(parts)) return cleanText(parts.map(p => typeof p === 'string' ? p : (p?.text || '')).join(''));
+  return cleanText(typeof content.text === 'string' ? content.text : '');
 }
 function parseDetail(detail, meta, attMap, attPrefix) {
   const mapping = detail.mapping || {};
@@ -320,8 +345,9 @@ function parseDetail(detail, meta, attMap, attPrefix) {
   for (const node of chain) {
     const m = node.message;
     if (!m) continue;
+    if (m.metadata?.is_visually_hidden_from_conversation) continue;
     const role = m.author?.role || 'unknown';
-    if (role === 'system' || role === 'tool') continue;
+    if (role !== 'user' && role !== 'assistant') continue;
     if (m.recipient && m.recipient !== 'all' && m.recipient !== 'canvas:' && !String(m.recipient).startsWith('tool_')) continue;
     const text = extractContent(m.content, attMap, attPrefix).trim();
     if (!text) continue;
@@ -331,14 +357,14 @@ function parseDetail(detail, meta, attMap, attPrefix) {
   }
   if (!messages.length) return null;
   return {
-    id: meta.id, title: (meta.title || messages[0].text.slice(0, 60) || '未命名对话').trim(),
-    create_time: meta.create_time || '', update_time: meta.update_time || '',
+    id: meta.id, title: (meta.title || detail.title || messages[0].text.slice(0, 60) || '未命名对话').trim(),
+    create_time: meta.create_time || detail.create_time || '',
+    update_time: meta.update_time || detail.update_time || '',
     model: model || '', project: meta._projectName || '', messages, branchInferred
   };
 }
 function collectAttachments(detail) {
-  const list = [];
-  const seen = new Set();
+  const list = [], seen = new Set();
   const visit = node => {
     const m = node?.message;
     if (!m) return;
@@ -348,8 +374,7 @@ function collectAttachments(detail) {
         list.push({ id: a.id, name: a.name || a.file_name || a.id, mime: a.mime_type || '' });
       }
     }
-    const parts = m.content?.parts || [];
-    for (const p of parts) {
+    for (const p of (m.content?.parts || [])) {
       const fid = p?.asset_pointer ? p.asset_pointer.split('/').pop() : (p?.file_id || p?.id);
       if (fid && !seen.has(fid)) {
         seen.add(fid);
@@ -374,7 +399,7 @@ function toMarkdown(c, opt) {
   let out = opt.frontmatter ? frontmatter(c) : '';
   out += `# ${c.title}\n\n`;
   for (const m of c.messages) {
-    const who = m.role === 'user' ? '用户' : m.role === 'assistant' ? 'ChatGPT' : m.role;
+    const who = m.role === 'user' ? '用户' : 'ChatGPT';
     let head = `## ${who}`;
     if (opt.meta) {
       const bits = [m.time ? fmtDate(m.time) : '', m.model].filter(Boolean);
@@ -387,7 +412,7 @@ function toMarkdown(c, opt) {
 function toTxt(c, opt) {
   let out = `${c.title}\n${'='.repeat(Math.min(60, c.title.length))}\n\n`;
   for (const m of c.messages) {
-    const who = m.role === 'user' ? 'User' : m.role === 'assistant' ? 'ChatGPT' : m.role;
+    const who = m.role === 'user' ? 'User' : 'ChatGPT';
     out += `${who}${opt.meta && m.time ? ' (' + fmtDate(m.time) + ')' : ''}:\n${m.text}\n\n`;
   }
   return out;
@@ -463,77 +488,80 @@ function renderFormat(c, fmt, opt) {
   return '';
 }
 
-/* ---------- Shadow DOM 界面 ---------- */
+/* ---------- Shadow DOM 界面（大字号 / 高对比 / 宽面板） ---------- */
 const host = document.createElement('div');
 host.id = 'cbe2-host';
 host.style.cssText = 'all:initial;position:fixed;z-index:2147483000;top:0;left:0;';
 const root = host.attachShadow({ mode: 'closed' });
 root.innerHTML = `
 <style>
-:host{all:initial;font:13px/1.5 -apple-system,"Segoe UI","PingFang SC",sans-serif;color:#e6eaf2}
+:host{--fs:15px;all:initial;font:var(--fs)/1.6 -apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;color:#f2f5fa}
 *{box-sizing:border-box}
-#fab{position:fixed;right:20px;bottom:20px;background:#10a37f;color:#fff;border:0;border-radius:99px;padding:10px 17px;font-weight:650;font-size:13px;cursor:pointer;box-shadow:0 6px 22px rgba(0,0,0,.35);display:flex;align-items:center;gap:7px}
+#fab{position:fixed;right:22px;bottom:22px;background:#10a37f;color:#fff;border:0;border-radius:99px;padding:12px 20px;font:inherit;font-weight:650;font-size:.95em;cursor:pointer;box-shadow:0 6px 24px rgba(0,0,0,.45)}
 #fab:hover{background:#0d8c6d}
-#panel{position:fixed;right:20px;bottom:68px;width:560px;max-width:calc(100vw - 32px);height:min(780px,calc(100vh - 96px));background:#151922;border:1px solid #2c3442;border-radius:14px;box-shadow:0 16px 50px rgba(0,0,0,.55);display:flex;flex-direction:column;overflow:hidden}
+#panel{position:fixed;right:22px;bottom:74px;width:720px;max-width:calc(100vw - 36px);height:min(860px,calc(100vh - 100px));background:#151b26;border:1px solid #3b475c;border-radius:14px;box-shadow:0 18px 60px rgba(0,0,0,.6);display:flex;flex-direction:column;overflow:hidden}
 #panel[hidden]{display:none}
-header{padding:12px 15px;background:#1b212c;border-bottom:1px solid #2c3442;display:flex;align-items:center;gap:10px}
-header b{font-size:14px}header .sp{flex:1}
-button{font:inherit;cursor:pointer;border:1px solid #354052;background:#232b38;color:#e6eaf2;border-radius:7px;padding:6px 10px}
-button:hover:not(:disabled){border-color:#4f8cff;color:#8ab4ff}button:disabled{opacity:.45;cursor:not-allowed}
-button.primary{background:#2563eb;border-color:#2563eb;color:#fff;font-weight:600}button.primary:hover:not(:disabled){background:#1d4ed8;color:#fff}
-button.sm{padding:3px 8px;font-size:12px}button.ghost{background:transparent}
-input,select{font:inherit;background:#0f131a;color:#e6eaf2;border:1px solid #354052;border-radius:7px;padding:6px 9px;outline:none}
-input:focus,select:focus{border-color:#4f8cff}
-input[type=checkbox]{accent-color:#4f8cff;cursor:pointer}label{display:inline-flex;align-items:center;gap:5px;cursor:pointer;user-select:none}
-#cfg{padding:11px 15px;border-bottom:1px solid #2c3442;display:flex;flex-direction:column;gap:8px;background:#181d27}
-.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.row .lbl{color:#8e99ad;font-size:12px;min-width:38px}
-#cfg input[type=date]{width:132px}#cfg select{flex:1;min-width:120px}
-#tools{padding:8px 15px;border-bottom:1px solid #2c3442;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-#tools input[type=text]{flex:1;min-width:120px}
-#stat{font-size:11.5px;color:#8e99ad}
-#list{flex:1;overflow:auto;padding:6px 10px}
-.item{display:flex;gap:8px;align-items:flex-start;padding:7px 8px;border-radius:7px;cursor:pointer;border:1px solid transparent}
-.item:hover{background:#1e2532}.item.sel{background:rgba(79,140,255,.12);border-color:rgba(79,140,255,.3)}
-.item .meta{min-width:0;flex:1}.item .t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:550;font-size:12.5px}
-.item .i{color:#8e99ad;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#foot{padding:11px 15px;border-top:1px solid #2c3442;background:#181d27;display:flex;flex-direction:column;gap:9px}
-#status{font-size:12px;color:#8e99ad;min-height:17px}#status.err{color:#f87171}#status.ok{color:#4ade80}#status.warn{color:#fbbf24}
-#bar{height:5px;background:#2a313d;border-radius:99px;overflow:hidden;display:none}#bar>i{display:block;height:100%;width:0;background:#2563eb;transition:width .2s}
-::-webkit-scrollbar{width:8px}::-webkit-scrollbar-thumb{background:#354052;border-radius:4px}
+header{padding:14px 18px;background:#1d2432;border-bottom:1px solid #3b475c;display:flex;align-items:center;gap:12px}
+header b{font-size:1.08em;letter-spacing:.2px}header .sp{flex:1}.hint{color:#a9b6cc;font-size:.82em}
+button{font:inherit;font-size:.92em;cursor:pointer;border:1px solid #46536b;background:#283244;color:#f2f5fa;border-radius:8px;padding:8px 13px;transition:.12s}
+button:hover:not(:disabled){border-color:#6ca0ff;color:#a9c7ff}button:disabled{opacity:.45;cursor:not-allowed}
+button.primary{background:#2563eb;border-color:#2563eb;color:#fff;font-weight:650}button.primary:hover:not(:disabled){background:#1d4ed8;color:#fff}
+button.sm{padding:5px 11px;font-size:.84em}button.ghost{background:transparent}
+input,select{font:inherit;font-size:.92em;background:#0f141d;color:#f2f5fa;border:1px solid #46536b;border-radius:8px;padding:8px 11px;outline:none}
+input:focus,select:focus{border-color:#6ca0ff}
+input[type=checkbox]{width:16px;height:16px;accent-color:#4f8cff;cursor:pointer}label{display:inline-flex;align-items:center;gap:6px;cursor:pointer;user-select:none}
+#cfg{padding:14px 18px;border-bottom:1px solid #3b475c;display:flex;flex-direction:column;gap:11px;background:#19202c}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.row .lbl{color:#a9b6cc;font-size:.86em;min-width:52px}
+#cfg input[type=date]{width:148px}#cfg select{flex:1;min-width:180px}
+#cfg .datewrap{display:flex;align-items:center;gap:8px;flex:1;min-width:260px}
+#tools{padding:11px 18px;border-bottom:1px solid #3b475c;display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:#171e29}
+#tools input[type=text]{flex:1;min-width:150px}
+#stat{font-size:.84em;color:#b6c2d6;margin-left:auto}
+#list{flex:1;overflow:auto;padding:8px 12px}
+.item{display:flex;gap:11px;align-items:flex-start;padding:10px 12px;border-radius:9px;cursor:pointer;border:1px solid transparent;margin-bottom:3px}
+.item:hover{background:#222c3d}.item.sel{background:rgba(79,140,255,.14);border-color:rgba(108,160,255,.35)}
+.item .meta{min-width:0;flex:1}.item .t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600;font-size:.96em;line-height:1.45}
+.item .i{color:#a9b6cc;font-size:.8em;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tag{display:inline-block;background:#29364c;color:#b9d0ff;border-radius:4px;padding:0 6px;margin-left:6px;font-size:.92em}
+#foot{padding:14px 18px;border-top:1px solid #3b475c;background:#19202c;display:flex;flex-direction:column;gap:11px}
+#status{font-size:.86em;color:#b6c2d6;min-height:20px;line-height:1.45}#status.err{color:#ff8c8c}#status.ok{color:#6ee7a8}#status.warn{color:#fcd34d}
+#bar{height:6px;background:#2b3547;border-radius:99px;overflow:hidden;display:none}#bar>i{display:block;height:100%;width:0;background:#3b82f6;transition:width .2s}
+::-webkit-scrollbar{width:9px}::-webkit-scrollbar-thumb{background:#46536b;border-radius:5px}
 </style>
 <button id="fab" title="ChatGPT 会话批量导出">⬇ 批量导出</button>
 <div id="panel" hidden>
-  <header><b>ChatGPT 会话批量导出</b><span class="sp"></span><span style="color:#8e99ad;font-size:11px">本地直连 · 不上传</span><button class="sm ghost" id="close">✕</button></header>
+  <header><b>ChatGPT 会话批量导出</b><span class="sp"></span><span class="hint">本地直连 · 不上传</span><button class="sm ghost" id="fontBtn" title="切换字号">A+</button><button class="sm ghost" id="close">✕</button></header>
   <div id="cfg">
-    <div class="row"><span class="lbl">来源</span><select id="source"></select><button class="sm" id="refreshProj">刷新项目</button></div>
-    <div class="row"><span class="lbl">日期</span><input type="date" id="from"><span style="color:#8e99ad">至</span><input type="date" id="to"><button class="sm primary" id="scan">扫描会话</button></div>
+    <div class="row"><span class="lbl">范围</span><select id="source"></select><button class="sm" id="refreshProj">刷新项目</button></div>
+    <div class="row"><span class="lbl">日期</span><div class="datewrap"><input type="date" id="from"><span class="hint">至</span><input type="date" id="to"></div><label><input type="checkbox" id="archived"> 含归档</label><button class="sm primary" id="scan">扫描会话</button></div>
   </div>
   <div id="tools">
-    <input type="text" id="search" placeholder="筛选标题…">
+    <input type="text" id="search" placeholder="按标题筛选…">
     <button class="sm ghost" id="selAll">全选</button><button class="sm ghost" id="selNone">清空</button><button class="sm ghost" id="selInv">反选</button>
     <span id="stat">尚未扫描</span>
   </div>
   <div id="list"></div>
   <div id="foot">
     <div class="row">
-      <label><input type="checkbox" class="fmt" value="md" checked> MD</label>
+      <span class="lbl">格式</span>
+      <label><input type="checkbox" class="fmt" value="md" checked> Markdown</label>
       <label><input type="checkbox" class="fmt" value="html"> HTML</label>
       <label><input type="checkbox" class="fmt" value="json"> JSON</label>
       <label><input type="checkbox" class="fmt" value="txt"> TXT</label>
-      <span style="width:8px"></span>
+      <span style="width:10px"></span>
       <label><input type="checkbox" id="frontmatter" checked> YAML 头</label>
       <label><input type="checkbox" id="attachments" checked> 附件</label>
     </div>
     <div class="row">
       <span class="lbl">打包</span>
-      <select id="pack" style="flex:1"><option value="files">每对话独立文件（ZIP）</option><option value="merged">按格式合并单文件（ZIP）</option></select>
+      <select id="pack" style="flex:1;min-width:180px"><option value="files">每对话独立文件（ZIP）</option><option value="merged">按格式合并单文件（ZIP）</option></select>
       <button class="sm" id="pause" disabled>暂停</button>
       <button class="sm" id="cancel" disabled>取消</button>
       <button class="primary" id="start">开始导出</button>
     </div>
     <div id="bar"><i></i></div>
-    <div id="status">登录 chatgpt.com 后点击「扫描会话」。</div>
+    <div id="status">登录 chatgpt.com 后点击「扫描会话」。范围默认包含真实项目与根目录对话。</div>
   </div>
 </div>`;
 (document.body || document.documentElement).appendChild(host);
@@ -544,7 +572,12 @@ const setProgress = p => { $('bar').style.display = p >= 0 ? 'block' : 'none'; $
 /* ---------- 界面逻辑 ---------- */
 function updateSourceOptions() {
   const sel = $('source'), prev = sel.value;
-  sel.innerHTML = '<option value="__all__">全部会话（含项目）</option>' + state.projects.map(p => `<option value="${esc(p.id)}">项目：${esc(p.name)}</option>`).join('');
+  const cid = currentChatId();
+  sel.innerHTML =
+    '<option value="__all__">全部对话（根目录 + 所有项目）</option>' +
+    '<option value="__root__">仅根目录对话</option>' +
+    (cid ? '<option value="__current__">当前打开的对话</option>' : '') +
+    state.projects.map(p => `<option value="p:${esc(p.id)}">项目：${esc(p.name)}</option>`).join('');
   sel.value = [...sel.options].some(o => o.value === prev) ? prev : '__all__';
 }
 function renderList() {
@@ -555,12 +588,21 @@ function renderList() {
     <div class="item ${state.selected.has(c.id) ? 'sel' : ''}" data-id="${esc(c.id)}">
       <input type="checkbox" ${state.selected.has(c.id) ? 'checked' : ''}>
       <div class="meta"><div class="t">${esc(c.title || '未命名对话')}</div>
-      <div class="i">${esc(dayKey(c.update_time) || '无日期')}${c._projectName ? ' · ' + esc(c._projectName) : ''}${c.is_archived ? ' · 已归档' : ''}</div></div>
-    </div>`).join('') || '<div style="text-align:center;color:#8e99ad;padding:30px">无匹配会话</div>';
+      <div class="i">${esc(dayKey(c.update_time) || '无日期')}${c._projectName ? '<span class="tag">' + esc(c._projectName) + '</span>' : ''}${c.is_archived ? '<span class="tag">已归档</span>' : ''}</div></div>
+    </div>`).join('') || '<div style="text-align:center;color:#a9b6cc;padding:36px">无匹配会话</div>';
 }
 $('fab').onclick = () => { const p = $('panel'); p.hidden = !p.hidden; if (!p.hidden) refreshProjects().then(updateSourceOptions); };
 $('close').onclick = () => { $('panel').hidden = true; };
-$('refreshProj').onclick = async () => { await refreshProjects(); updateSourceOptions(); setStatus(`已识别 ${state.projects.length} 个项目`, 'ok'); };
+$('fontBtn').onclick = () => {
+  state.fontStep = (state.fontStep + 1) % FONT_SIZES.length;
+  host.style.setProperty('--fs', FONT_SIZES[state.fontStep] + 'px');
+  $('fontBtn').textContent = FONT_SIZES[state.fontStep] >= 19 ? 'A-' : 'A+';
+};
+$('refreshProj').onclick = async () => {
+  const ok = await refreshProjects();
+  updateSourceOptions();
+  setStatus(ok ? `已获取 ${state.projects.length} 个真实项目（来自项目接口）` : '未获取到项目列表；仍可导出根目录对话与当前对话', ok ? 'ok' : 'warn');
+};
 $('search').oninput = renderList;
 const selectAll = v => { state.conversations.forEach(c => v ? state.selected.add(c.id) : state.selected.delete(c.id)); renderList(); };
 $('selAll').onclick = () => selectAll(true);
@@ -579,31 +621,43 @@ async function doScan() {
   const fromVal = $('from').value, toVal = $('to').value;
   const dateFrom = fromVal ? new Date(fromVal).getTime() : 0;
   const dateTo = toVal ? new Date(toVal + 'T23:59:59').getTime() : Infinity;
+  const includeArchived = $('archived').checked;
   const source = $('source').value;
   $('scan').disabled = true;
   try {
-    await refreshProjects(); updateSourceOptions();
+    const ok = await refreshProjects(); updateSourceOptions();
     let items = [];
-    if (source === '__all__') {
-      items = await fetchAllList(dateFrom, dateTo);
-      // 项目会话需通过 gizmos 接口单独拉取
+    if (source === '__current__') {
+      const cid = currentChatId();
+      if (!cid) throw new Error('当前页面不是对话页，请打开一条 ChatGPT 对话');
+      setStatus('正在读取当前对话…');
+      const detail = await fetchDetail(cid);
+      items = [{ id: cid, title: detail.title || '当前对话', create_time: detail.create_time, update_time: detail.update_time }];
+    } else if (source === '__root__') {
+      items = await fetchAllList(dateFrom, dateTo, false);
+      if (includeArchived) items.push(...await fetchAllList(dateFrom, dateTo, true));
+    } else if (source.startsWith('p:')) {
+      const pid = source.slice(2);
+      items = await fetchProjectList(pid, dateFrom, dateTo);
+      const p = state.projects.find(x => x.id === pid);
+      items.forEach(c => { c._projectName = p ? p.name : '项目'; });
+    } else {
+      items = await fetchAllList(dateFrom, dateTo, false);
+      if (includeArchived) items.push(...await fetchAllList(dateFrom, dateTo, true));
       for (const p of state.projects) {
         try {
           const pItems = await fetchProjectList(p.id, dateFrom, dateTo);
           pItems.forEach(c => { c._projectName = p.name; });
           items.push(...pItems);
-        } catch (e) { console.warn(TAG, '项目扫描失败', p.name, e); }
+        } catch (e) { console.warn(TAG, '项目扫描失败', p.name, e); state.failures.push({ id: p.id, title: '项目：' + p.name, reason: e.message }); }
       }
-    } else {
-      items = await fetchProjectList(source, dateFrom, dateTo);
-      const p = state.projects.find(x => x.id === source);
-      items.forEach(c => { c._projectName = p ? p.name : 'Project'; });
     }
     const seen = new Set();
     state.conversations = items.filter(c => c && c.id && !seen.has(c.id) && seen.add(c.id));
     state.selected = new Set(state.conversations.map(c => c.id));
     renderList();
-    setStatus(`扫描完成：${state.conversations.length} 条对话${state.projects.length ? `（识别 ${state.projects.length} 个项目）` : ''}，可勾选后导出`, 'ok');
+    const projCount = new Set(state.conversations.map(c => c._projectName).filter(Boolean)).size;
+    setStatus(`扫描完成：${state.conversations.length} 条对话${projCount ? `（涉及 ${projCount} 个项目）` : ''}${ok ? `，共识别 ${state.projects.length} 个项目` : ''}`, 'ok');
   } catch (e) {
     setStatus('扫描失败：' + e.message, 'err');
   } finally { $('scan').disabled = false; setProgress(-1); }
@@ -618,7 +672,7 @@ async function doExport() {
   const opt = { frontmatter: $('frontmatter').checked, meta: true, attachments: $('attachments').checked };
   const pack = $('pack').value;
   state.running = true; state.paused = false; state.cancelled = false;
-  state.zipFiles = []; state.failures = []; state.doneCount = 0; state.totalCount = list.length;
+  state.zipFiles = []; state.merged = []; state.failures = []; state.doneCount = 0; state.totalCount = list.length;
   $('start').disabled = true; $('pause').disabled = false; $('cancel').disabled = false;
   setProgress(0);
   try {
@@ -628,16 +682,12 @@ async function doExport() {
       try {
         const detail = await fetchDetail(meta.id);
         const atts = opt.attachments ? collectAttachments(detail) : [];
-        const attMap = new Map();
-        const attEntries = [];
+        const attMap = new Map(), attEntries = [], attUsed = new Set();
         for (const a of atts) {
           await checkPause();
-          const fname = uniquePath(safeName(a.name), new Set(attEntries.map(x => x.name.toLowerCase())));
+          const fname = uniquePath(safeName(a.name), attUsed);
           const bytes = await fetchAttachment(a.id);
-          if (bytes) {
-            attMap.set(a.id, fname);
-            attEntries.push({ name: fname, data: bytes });
-          }
+          if (bytes) { attMap.set(a.id, fname); attEntries.push({ name: fname, data: bytes }); }
           await smartDelay('FILE');
         }
         const proj = (meta._projectName || '') ? safeName(meta._projectName) : '_No Project';
@@ -651,8 +701,7 @@ async function doExport() {
           }
           for (const a of attEntries) state.zipFiles.push({ name: `${base}/attachments/${a.name}`, data: a.data });
         } else {
-          state.merged = state.merged || [];
-          state.merged.push({ conv, attEntries });
+          state.merged.push({ conv, attEntries, proj });
         }
       } catch (e) {
         if (e.message === '__CANCELLED__') throw e;
@@ -667,11 +716,10 @@ async function doExport() {
     if (state.cancelled) throw new Error('__CANCELLED__');
     const stamp = new Date().toISOString().slice(0, 10);
     setStatus('正在生成 ZIP…');
-    if (pack === 'merged' && state.merged) {
-      const usedM = new Set();
+    if (pack === 'merged') {
+      const usedM = new Set(), items = state.merged.map(x => x.conv);
       for (const f of fmts) {
         const ext = f === 'md' ? 'md' : f === 'html' ? 'html' : f === 'json' ? 'json' : 'txt';
-        const items = state.merged.map(x => x.conv);
         let content;
         if (f === 'json') content = JSON.stringify(items.map(c => JSON.parse(toJson(c))), null, 2) + '\n';
         else if (f === 'html') {
@@ -682,8 +730,7 @@ async function doExport() {
         } else content = items.map(c => renderFormat(c, f, opt)).join('\n\n' + '='.repeat(60) + '\n\n');
         state.zipFiles.push({ name: uniquePath(`chatgpt-export-${stamp}.${ext}`, usedM), data: content });
       }
-      if (opt.attachments) for (const { conv, attEntries } of state.merged) {
-        const proj = conv.project ? safeName(conv.project) : '_No Project';
+      if (opt.attachments) for (const { attEntries, proj } of state.merged) {
         for (const a of attEntries) state.zipFiles.push({ name: uniquePath(`${proj}/attachments/${a.name}`, usedM), data: a.data });
       }
     }
@@ -692,7 +739,7 @@ async function doExport() {
       data: JSON.stringify({
         exported_at: new Date().toISOString(), total: state.totalCount,
         succeeded: state.totalCount - state.failures.length, failed: state.failures.length,
-        formats: fmts, failures: state.failures
+        formats: fmts, projects: state.projects, failures: state.failures
       }, null, 2)
     });
     const blob = await createZip(state.zipFiles);
@@ -715,6 +762,5 @@ $('pause').onclick = () => {
 };
 $('cancel').onclick = () => { state.cancelled = true; state.paused = false; };
 
-/* 暴露纯函数便于自检，不影响页面 */
-window.__CBE2__ = { parseDetail, renderFormat, createZip, collectAttachments };
+window.__CBE2__ = { parseDetail, renderFormat, createZip, collectAttachments, extractContent, cleanText };
 })();

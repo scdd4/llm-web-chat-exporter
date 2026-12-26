@@ -10,6 +10,7 @@
 | 迭代 | 版本 | 真实时间（+0800） | 源码快照 | 字节 | SHA256 前缀 |
 |---|---|---|---|---|---|
 | iter-01 | v1.0.0 | 2026-12-26 05:48:25 | `033ee871aa835016@v11` | 37442 | `9dffc5806d78` |
+| iter-02 | v1.1.0 | 2026-12-26 13:50:20 | `033ee871aa835016@v12` | 40774 | `66e330ab5904` |
 
 
 ## iter-01 · v1.0.0 — 直连已登录会话的 ChatGPT 批量导出首版
@@ -21,3 +22,14 @@
 - 直连 `/backend-api/conversations`（offset/limit 100）、`/backend-api/gizmos/{id}/conversations`、`/backend-api/conversation/{id}`、`/backend-api/files/{id}/download`
 - Shadow DOM 面板支持日期筛选、项目扫描、勾选、429 退避、失败报告与 sessionStorage 断点缓存
 - 沿 current_node 主线重建对话，导出 Markdown / HTML / JSON / TXT 与附件 ZIP，本地 CompressionStream 打包
+
+
+## iter-02 · v1.1.0 — 真实项目识别与高对比界面优化
+
+- 真实时间：2026-12-26 13:50:20 +0800
+- 源码快照：`033ee871aa835016@v12` · 40774 字节 · SHA256 `66e330ab59046dd4f486c30fd9756986add9b3fcb5563410b5099d70370578a3`
+- 触发需求：看不清文字，可选项目也是错的，这是对话，优化一下各方面
+- 改用 `/backend-api/gizmos/snorlax/sidebar?conversations_per_gizmo=1&owned_only=true` 获取真实项目，修复把侧栏对话标题误当项目的问题
+- 新增「仅根目录对话」「当前打开的对话」「含归档」
+- 界面加宽至 720px、基础字号 15px、A+ 三档字号切换与高对比配色
+- 清理 U+E000 私有区引用标记与 citeturn 噪声，过滤 thoughts/隐藏消息，支持语音转写 multimodal_text
