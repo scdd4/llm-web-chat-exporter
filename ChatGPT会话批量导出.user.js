@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ChatGPT 会话批量导出（直连已登录会话）
 // @namespace    https://workbuddy.local/chatgpt-export
-// @version      1.3.0
+// @version      1.4.0
 // @description  在已登录的 chatgpt.com 页面按项目多选或按对话逐条选择并导出 Markdown / HTML / JSON / TXT 与附件，打包 ZIP；全程本地处理，零外部依赖。
 // @author       WorkBuddy
 // @match        https://chatgpt.com/*
@@ -25,7 +25,8 @@ const state = {
   autoScanTimer: null, concurrencyCap: 99, scannedKeys: new Set(), scanKey: '',
   running: false, paused: false, cancelled: false,
   zipFiles: [], merged: null, failures: [], doneCount: 0, totalCount: 0,
-  fontStep: 0
+  fontStep: 0, listLimit: 100, sortBy: 'updated_desc',
+  startTime: 0, lastRun: null, retryIds: null, drag: null
 };
 const FONT_SIZES = [15, 17, 19];
 
@@ -576,16 +577,41 @@ option,optgroup{background:#0f141d;color:#f2f5fa}
 input::placeholder{color:#b6c2d6;opacity:1}
 input[type=date]::-webkit-datetime-edit{color:#f2f5fa}
 input[type=date]::-webkit-calendar-picker-indicator{filter:invert(1);opacity:.85;cursor:pointer}
+/* WCAG 2.2: 2.4.7 焦点可见 / 2.5.8 目标尺寸 / 1.4.3 对比度 */
+:where(#panel,#fab) :where(button,input,select,label,.item):focus-visible{outline:2px solid #8ab4ff;outline-offset:2px;box-shadow:0 0 0 4px rgba(138,180,255,.18)}
+button.sm,#fontBtn,#close{min-height:28px}
+button:disabled{opacity:.62}
+header{cursor:move;user-select:none}
+header button{cursor:pointer}
+#searchWrap{position:relative;display:flex;align-items:center;flex:1;min-width:150px}
+#searchWrap input{width:100%;padding-right:30px}
+#searchClear{position:absolute;right:4px;padding:2px 7px;min-height:24px;border:0;background:transparent;color:#cbd7ea}
+#searchClear[hidden]{display:none}
+#progRow{display:none;align-items:center;gap:10px;font-size:.84em;color:#cbd7ea}
+#progRow.show{display:flex}
+#bar{flex:1;min-width:120px}
+#bar>i{width:0}
+#summary{font-size:.82em;color:#cbd7ea;background:#121824;border:1px solid #3b475c;border-radius:7px;padding:7px 10px}
+#summary b{color:#f2f5fa}
+#confirmBar{display:none;align-items:center;gap:10px;flex-wrap:wrap;background:#2b2318;border:1px solid #8a6a2f;border-radius:8px;padding:9px 12px}
+#confirmBar.show{display:flex}
+#failBox{display:none;max-height:130px;overflow:auto;background:#2a1c1f;border:1px solid #8f4b50;border-radius:8px;padding:8px 12px}
+#failBox.show{display:block}
+#failBox .fh{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px}
+#failList{font-size:.82em;color:#ffd5d5;line-height:1.55}
+#failList div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#moreList{display:block;width:100%;margin-top:8px}
+#moreList[hidden]{display:none}
 </style>
 <button id="fab" title="ChatGPT 会话批量导出">⬇ 批量导出</button>
-<div id="panel" hidden>
-  <header><b>ChatGPT 会话批量导出</b><span class="sp"></span><span class="hint">本地直连 · 不上传</span><button class="sm ghost" id="fontBtn" title="切换字号">A+</button><button class="sm ghost" id="close">✕</button></header>
+<div id="panel" hidden role="dialog" aria-modal="false" aria-labelledby="panelTitle">
+  <header id="panelHead"><b id="panelTitle">ChatGPT 会话批量导出</b><span class="sp"></span><span class="hint">本地直连 · 不上传</span><button class="sm ghost" id="fontBtn" title="切换字号" aria-label="切换字号">A+</button><button class="sm ghost" id="close" title="关闭面板（Esc）" aria-label="关闭面板">✕</button></header>
   <div id="cfg">
     <div class="row"><span class="lbl">范围</span>
-      <div class="tabs" id="scopeTabs">
-        <button data-mode="project" class="on">按项目</button>
-        <button data-mode="conversation">按对话</button>
-        <button data-mode="all">全部</button>
+      <div class="tabs" id="scopeTabs" role="tablist" aria-label="导出范围模式">
+        <button data-mode="project" class="on" role="tab" aria-selected="true">按项目</button>
+        <button data-mode="conversation" role="tab" aria-selected="false">按对话</button>
+        <button data-mode="all" role="tab" aria-selected="false">全部</button>
       </div>
       <button class="sm ghost" id="refreshProj">刷新项目</button>
     </div>
@@ -602,8 +628,11 @@ input[type=date]::-webkit-calendar-picker-indicator{filter:invert(1);opacity:.85
     <div class="row"><span class="lbl">日期</span><div class="datewrap"><input type="date" id="from"><span class="hint">至</span><input type="date" id="to"></div><label><input type="checkbox" id="archived"> 含归档</label><button class="sm primary" id="scan">扫描会话</button></div>
   </div>
   <div id="tools">
-    <input type="text" id="search" placeholder="按标题筛选…">
-    <select id="listProj" style="flex:0 1 180px;min-width:120px"><option value="">全部项目</option></select>
+    <div id="searchWrap"><input type="text" id="search" placeholder="按标题筛选…（按 / 快速定位）" aria-label="按标题筛选对话"><button class="sm ghost" id="searchClear" hidden title="清空筛选" aria-label="清空筛选">✕</button></div>
+    <select id="listProj" style="flex:0 1 160px;min-width:110px" aria-label="按项目筛选列表"><option value="">全部项目</option></select>
+    <select id="sortBy" style="flex:0 0 118px" aria-label="对话排序">
+      <option value="updated_desc">最新更新</option><option value="updated_asc">最早更新</option><option value="title_asc">标题 A-Z</option>
+    </select>
     <button class="sm ghost" id="selAll">全选</button><button class="sm ghost" id="selNone">清空</button><button class="sm ghost" id="selInv">反选</button>
     <span id="stat">尚未扫描</span>
   </div>
@@ -630,14 +659,25 @@ input[type=date]::-webkit-calendar-picker-indicator{filter:invert(1);opacity:.85
       <button class="sm" id="cancel" disabled>取消</button>
       <button class="primary" id="start">开始导出</button>
     </div>
-    <div id="bar"><i></i></div>
-    <div id="status">登录 chatgpt.com 后点击「扫描会话」。范围默认包含真实项目与根目录对话。</div>
+    <div id="summary">将导出 <b>0</b> 条对话 · Markdown · 4 并发</div>
+    <div id="confirmBar" role="alert"><span id="confirmText"></span><span style="flex:1"></span><button class="sm ghost" id="confirmNo">返回调整</button><button class="sm primary" id="confirmYes">确认导出</button></div>
+    <div id="progRow"><span id="progText"></span><div id="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div></div>
+    <div id="failBox"><div class="fh"><b>部分对话导出失败</b><span id="failSummary"></span><span style="flex:1"></span><button class="sm" id="retryFail">仅重试失败项</button><button class="sm ghost" id="failClose">收起</button></div><div id="failList"></div></div>
+    <div id="status" role="status" aria-live="polite" aria-atomic="true">登录 chatgpt.com 后点击「扫描会话」。范围默认包含真实项目与根目录对话。</div>
   </div>
 </div>`;
 (document.body || document.documentElement).appendChild(host);
 const $ = id => root.getElementById(id);
 const setStatus = (msg, cls = '') => { const e = $('status'); e.textContent = msg; e.className = cls; };
-const setProgress = p => { $('bar').style.display = p >= 0 ? 'block' : 'none'; $('bar').firstElementChild.style.width = Math.max(0, Math.min(100, p)) + '%'; };
+const setProgress = (p, text = '') => {
+  const on = p >= 0;
+  $('progRow').classList.toggle('show', on);
+  $('bar').style.display = on ? 'block' : 'none';
+  const v = Math.max(0, Math.min(100, p));
+  $('bar').firstElementChild.style.width = v + '%';
+  $('bar').setAttribute('aria-valuenow', String(Math.round(v)));
+  $('progText').textContent = text || (on ? `已完成 ${Math.round(v)}%` : '');
+};
 
 /* ---------- 界面逻辑 ---------- */
 const allProjectIds = () => ['__root__', ...state.projects.map(p => p.id)];
@@ -689,10 +729,24 @@ function renderProjectOptions() {
 }
 function updateScopeUI() {
   const mode = state.scopeMode;
-  $('scopeTabs').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.mode === mode));
+  $('scopeTabs').querySelectorAll('[role="tab"]').forEach(b => {
+    const on = b.dataset.mode === mode;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-selected', String(on));
+  });
   $('projBox').classList.toggle('show', mode === 'project');
   $('convBox').classList.toggle('show', mode === 'conversation');
   $('scan').textContent = mode === 'project' ? '扫描所选项目' : mode === 'conversation' ? '扫描可选对话' : '扫描全部会话';
+}
+function updateSummary() {
+  const n = state.scopeMode === 'project'
+    ? state.conversations.filter(c => state.selected.has(c.id) && inChosen(c, chosenProjects())).length
+    : state.selected.size;
+  const fmts = [...root.querySelectorAll('.fmt:checked')].map(e => e.value.toUpperCase()).join('/') || '未选格式';
+  const conc = $('concurrency').value || '4';
+  const scope = { project: '按项目', conversation: '按对话', all: '全部' }[state.scopeMode];
+  $('summary').innerHTML = `将导出 <b>${n}</b> 条对话 · ${scope} · ${esc(fmts)} · ${conc} 并发${$('attachments').checked ? ' · 含附件' : ''}`;
+  return n;
 }
 function updateListProjOptions() {
   const sel = $('listProj'), prev = sel.value;
@@ -705,29 +759,51 @@ function updateListProjOptions() {
 function visibleConversations() {
   const q = $('search').value.trim().toLowerCase();
   const pf = $('listProj').value;
-  return state.conversations.filter(c => {
+  const sort = state.sortBy || $('sortBy').value || 'updated_desc';
+  const list = state.conversations.filter(c => {
     if (pf && (pf === '__root__' ? !!c._projectName : c._projectName !== pf)) return false;
-    return !q || (c.title || '').toLowerCase().includes(q);
+    return !q || (c.title || '').toLowerCase().includes(q) || (c._projectName || '').toLowerCase().includes(q);
   });
+  const ts = c => tsToMs(c.update_time || c.create_time);
+  if (sort === 'updated_asc') list.sort((a, b) => ts(a) - ts(b));
+  else if (sort === 'title_asc') list.sort((a, b) => (a.title || '').localeCompare(b.title || '', 'zh-CN'));
+  else list.sort((a, b) => ts(b) - ts(a));
+  return list;
 }
 function renderList() {
   updateListProjOptions();
-  const list = visibleConversations();
-  $('stat').textContent = `${list.length} / ${state.conversations.length} 条 · 已选 ${state.selected.size}`;
-  $('list').innerHTML = list.map(c => `
+  $('searchClear').hidden = !$('search').value;
+  const all = visibleConversations();
+  const limit = state.listLimit;
+  const list = all.slice(0, limit);
+  $('stat').textContent = `${all.length} / ${state.conversations.length} 条 · 已选 ${state.selected.size}`;
+  const more = all.length > limit ? `<button class="sm ghost" id="moreList">显示更多（还有 ${all.length - limit} 条）</button>` : '';
+  $('list').innerHTML = (list.map(c => `
     <div class="item ${state.selected.has(c.id) ? 'sel' : ''}" data-id="${esc(c.id)}">
-      <input type="checkbox" ${state.selected.has(c.id) ? 'checked' : ''}>
+      <input type="checkbox" ${state.selected.has(c.id) ? 'checked' : ''} aria-label="选择对话：${esc(c.title || '未命名对话')}">
       <div class="meta"><div class="t">${esc(c.title || '未命名对话')}</div>
       <div class="i">${esc(dayKey(c.update_time) || '无日期')}${c._projectName ? '<span class="tag">' + esc(c._projectName) + '</span>' : '<span class="tag">根目录</span>'}${c.is_archived ? '<span class="tag">已归档</span>' : ''}</div></div>
-    </div>`).join('') || '<div style="text-align:center;color:#a9b6cc;padding:36px">无匹配会话</div>';
+    </div>`).join('') + more) || '<div style="text-align:center;color:#a9b6cc;padding:36px">无匹配会话</div>';
+  updateSummary();
 }
 function setScope(mode) {
   state.scopeMode = mode;
   updateScopeUI();
   if (state.metaCache.size || state.conversations.length) syncScopeFromCache(mode);
 }
-$('fab').onclick = () => { const p = $('panel'); p.hidden = !p.hidden; if (!p.hidden) refreshProjects().then(() => { renderProjectOptions(); updateScopeUI(); }); };
-$('close').onclick = () => { $('panel').hidden = true; };
+function openPanel() {
+  const p = $('panel'); p.hidden = false;
+  $('search').focus();
+  refreshProjects().then(() => { renderProjectOptions(); updateScopeUI(); updateSummary(); });
+}
+function closePanel() {
+  if (state.running) { setStatus('导出进行中，请先暂停或取消后再关闭', 'warn'); return; }
+  $('panel').hidden = true;
+  $('confirmBar').classList.remove('show');
+  $('fab').focus();
+}
+$('fab').onclick = () => { $('panel').hidden ? openPanel() : closePanel(); };
+$('close').onclick = closePanel;
 $('fontBtn').onclick = () => {
   state.fontStep = (state.fontStep + 1) % FONT_SIZES.length;
   host.style.setProperty('--fs', FONT_SIZES[state.fontStep] + 'px');
@@ -752,13 +828,20 @@ $('projList').onchange = e => {
 };
 $('projAll').onclick = () => { state.selectedProjects = null; syncScopeFromCache('project'); scheduleAutoScan(); };
 $('projNone').onclick = () => { state.selectedProjects = new Set(); syncScopeFromCache('project'); };
-$('search').oninput = renderList;
-$('listProj').onchange = renderList;
+const resetPaging = () => { state.listLimit = 100; };
+$('search').oninput = () => { resetPaging(); renderList(); };
+$('searchClear').onclick = () => { $('search').value = ''; resetPaging(); renderList(); $('search').focus(); };
+$('listProj').onchange = () => { resetPaging(); renderList(); };
+$('sortBy').onchange = () => { state.sortBy = $('sortBy').value; resetPaging(); renderList(); };
+$('concurrency').onchange = updateSummary;
+$('attachments').onchange = updateSummary;
+root.querySelectorAll('.fmt').forEach(el => { el.onchange = updateSummary; });
 const selectAll = v => { visibleConversations().forEach(c => v ? state.selected.add(c.id) : state.selected.delete(c.id)); renderList(); };
-$('selAll').onclick = () => selectAll(true);
+$('selAll').onclick = () => { const n = visibleConversations().length; selectAll(true); setStatus(`已选中当前筛选结果中的全部 ${n} 条对话`); };
 $('selNone').onclick = () => selectAll(false);
 $('selInv').onclick = () => { visibleConversations().forEach(c => state.selected.has(c.id) ? state.selected.delete(c.id) : state.selected.add(c.id)); renderList(); };
 $('list').onclick = e => {
+  if (e.target.id === 'moreList') { state.listLimit += 100; renderList(); return; }
   const it = e.target.closest('.item'); if (!it) return;
   const id = it.dataset.id;
   if (e.target.tagName === 'INPUT') e.target.checked ? state.selected.add(id) : state.selected.delete(id);
@@ -854,33 +937,51 @@ async function doScan(auto = false) {
   } finally { $('scan').disabled = false; setProgress(-1); }
 }
 
-async function doExport() {
+async function doExport({ retry = false, confirmed = false } = {}) {
   if (state.running) return;
   clearTimeout(state.autoScanTimer);
   const fmts = [...root.querySelectorAll('.fmt:checked')].map(e => e.value);
   if (!fmts.length) { setStatus('请至少选择一种导出格式', 'err'); return; }
-  // 按项目模式：导出前强制以当前勾选项目为准，未扫描过的项目自动补扫
-  if (state.scopeMode === 'project') {
-    const chosen = chosenProjects();
-    if (!chosen.size) { setStatus('请至少勾选一个项目（或「根目录对话」）', 'err'); return; }
-    if ([...chosen].some(id => !state.scannedKeys.has(id))) {
-      setStatus('正在补扫新勾选的项目…', 'info');
-      await doScan(true);
+  let list;
+  if (retry) {
+    list = (state.retryIds || []).map(id => state.metaCache.get(id)).filter(Boolean);
+    if (!list.length) { setStatus('没有可重试的失败对话', 'warn'); return; }
+  } else {
+    // 按项目模式：导出前强制以当前勾选项目为准，未扫描过的项目自动补扫
+    if (state.scopeMode === 'project') {
+      const chosen = chosenProjects();
+      if (!chosen.size) { setStatus('请至少勾选一个项目（或「根目录对话」）', 'err'); return; }
+      if ([...chosen].some(id => !state.scannedKeys.has(id))) {
+        setStatus('正在补扫新勾选的项目…', 'info');
+        await doScan(true);
+      }
+      syncScopeFromCache('project');
     }
-    syncScopeFromCache('project');
+    const chosen = chosenProjects();
+    list = state.conversations.filter(c => state.selected.has(c.id) &&
+      (state.scopeMode !== 'project' || inChosen(c, chosen)));
+    if (!list.length) { setStatus('没有选中的对话（当前项目范围内无已勾选对话）', 'err'); return; }
+    // 批量确认门槛（Nielsen #5 错误预防）：大批量时明确条数与影响范围
+    if (!confirmed && list.length > 50) {
+      $('confirmText').textContent = `将导出 ${list.length} 条对话（${fmts.map(x => x.toUpperCase()).join('/')} · ${$('concurrency').value} 并发）`;
+      $('confirmBar').classList.add('show');
+      setStatus('请确认导出范围后再开始', 'warn');
+      return;
+    }
   }
-  const chosen = chosenProjects();
-  const list = state.conversations.filter(c => state.selected.has(c.id) &&
-    (state.scopeMode !== 'project' || inChosen(c, chosen)));
-  if (!list.length) { setStatus('没有选中的对话（当前项目范围内无已勾选对话）', 'err'); return; }
+  $('confirmBar').classList.remove('show');
+  $('confirmText').textContent = '';
+  $('failBox').classList.remove('show');
   const opt = { frontmatter: $('frontmatter').checked, meta: true, attachments: $('attachments').checked };
   const pack = $('pack').value;
   const concurrency = Math.max(1, Math.min(8, parseInt($('concurrency').value, 10) || 4));
-  state.running = true; state.paused = false; state.cancelled = false;
-  state.backoff = 1; state.concurrencyCap = 99;
+  state.lastRun = { list, opt, pack, fmts };
+  state.running = true; state.paused = false; state.cancelled = false; state.cancelArmed = false;
+  state.backoff = 1; state.concurrencyCap = 99; state.startTime = Date.now();
   state.zipFiles = []; state.merged = []; state.failures = []; state.doneCount = 0; state.totalCount = list.length;
   $('start').disabled = true; $('pause').disabled = false; $('cancel').disabled = false;
-  setProgress(0);
+  $('cancel').textContent = '取消';
+  setProgress(0, `已处理 0/${list.length} · 准备中`);
   try {
     const results = new Array(list.length);
     let cursor = 0;
@@ -921,8 +1022,13 @@ async function doExport() {
           console.warn(TAG, '单条导出失败', meta.id, e);
         }
         state.doneCount++;
-        setProgress(state.doneCount / state.totalCount * 100);
-        setStatus(`导出中 ${state.doneCount}/${state.totalCount}（${concurrency} 并发）：${meta.title || meta.id}${state.failures.length ? `（失败 ${state.failures.length}）` : ''}`);
+        const elapsed = Math.max((Date.now() - state.startTime) / 1000, 0.2);
+        const rate = state.doneCount / elapsed;
+        const etaSec = Math.ceil((state.totalCount - state.doneCount) / Math.max(rate, 0.01));
+        const eta = etaSec >= 60 ? `${Math.floor(etaSec / 60)} 分 ${etaSec % 60} 秒` : `${etaSec} 秒`;
+        setProgress(state.doneCount / state.totalCount * 100, `已处理 ${state.doneCount}/${state.totalCount} · 约剩 ${eta}`);
+        if (state.doneCount % 5 === 0 || state.doneCount === state.totalCount)
+          setStatus(`导出中 ${state.doneCount}/${state.totalCount}（${concurrency} 并发）${state.failures.length ? `，失败 ${state.failures.length}` : ''}`);
         if (concurrency === 1) await smartDelay('DETAIL');
       }
     };
@@ -967,13 +1073,22 @@ async function doExport() {
     });
     const blob = await createZip(state.zipFiles);
     dl(blob, `chatgpt-export-${stamp}.zip`);
-    setStatus(`导出完成：${state.totalCount - state.failures.length}/${state.totalCount} 条，ZIP ${(blob.size / 1048576).toFixed(2)} MB${state.failures.length ? `，失败 ${state.failures.length} 条详见报告` : ''}`, state.failures.length ? 'warn' : 'ok');
+    if (state.failures.length) {
+      state.retryIds = state.failures.map(f => f.id);
+      $('failSummary').textContent = `${state.failures.length} 条未导出`;
+      $('failList').innerHTML = state.failures.slice(0, 20).map(f => `<div title="${esc(f.reason)}">${esc(f.title || f.id)} — ${esc(f.reason)}</div>`).join('') +
+        (state.failures.length > 20 ? `<div>… 其余 ${state.failures.length - 20} 条详见 ZIP 内 _export-report.json</div>` : '');
+      $('failBox').classList.add('show');
+    } else { state.retryIds = null; $('failBox').classList.remove('show'); }
+    setStatus(`导出完成：${state.totalCount - state.failures.length}/${state.totalCount} 条，ZIP ${(blob.size / 1048576).toFixed(2)} MB${state.failures.length ? `，${state.failures.length} 条失败可点「仅重试失败项」` : ''}`, state.failures.length ? 'warn' : 'ok');
   } catch (e) {
-    setStatus(e.message === '__CANCELLED__' ? '已取消导出' : '导出失败：' + e.message, 'err');
+    setStatus(e.message === '__CANCELLED__' ? '已取消导出（未生成 ZIP，已完成的对话未打包）' : '导出失败：' + e.message, 'err');
   } finally {
-    state.running = false; state.merged = null;
+    state.running = false; state.merged = null; state.cancelArmed = false;
+    setProgress(-1);
     $('start').disabled = false; $('pause').disabled = true; $('cancel').disabled = true;
-    $('pause').textContent = '暂停';
+    $('pause').textContent = '暂停'; $('cancel').textContent = '取消';
+    updateSummary();
   }
 }
 $('addConv').onclick = addConversationById;
@@ -986,14 +1101,63 @@ $('addCurrent').onclick = () => {
 };
 updateScopeUI();
 renderProjectOptions();
-$('scan').onclick = doScan;
-$('start').onclick = doExport;
+updateSummary();
+$('scan').onclick = () => doScan(false);
+$('start').onclick = () => doExport();
+$('confirmYes').onclick = () => doExport({ confirmed: true });
+$('confirmNo').onclick = () => { $('confirmBar').classList.remove('show'); $('confirmText').textContent = ''; setStatus('已返回，可调整范围或选项后重新开始'); };
+$('retryFail').onclick = () => doExport({ retry: true });
+$('failClose').onclick = () => $('failBox').classList.remove('show');
 $('pause').onclick = () => {
   state.paused = !state.paused;
   $('pause').textContent = state.paused ? '继续' : '暂停';
   setStatus(state.paused ? '已暂停，点击「继续」恢复' : '继续导出…');
 };
-$('cancel').onclick = () => { state.cancelled = true; state.paused = false; };
+let cancelTimer = null;
+$('cancel').onclick = () => {
+  if (!state.cancelArmed) {
+    state.cancelArmed = true;
+    $('cancel').textContent = '确认取消?';
+    setStatus(`取消将停止剩余任务且不生成 ZIP（已完成 ${state.doneCount}/${state.totalCount} 条），再次点击确认`, 'warn');
+    clearTimeout(cancelTimer);
+    cancelTimer = setTimeout(() => { state.cancelArmed = false; $('cancel').textContent = '取消'; }, 5000);
+    return;
+  }
+  clearTimeout(cancelTimer);
+  state.cancelled = true; state.paused = false;
+};
+/* 键盘快捷键：Esc 关闭面板、/ 聚焦搜索（Nielsen #7 / WCAG 2.1.1） */
+document.addEventListener('keydown', e => {
+  if (!$('panel').hidden && e.key === 'Escape') {
+    if (state.running) { setStatus('导出进行中，请先暂停或取消后再关闭', 'warn'); return; }
+    e.preventDefault(); closePanel();
+  } else if (!$('panel').hidden && e.key === '/' && !/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName || '')) {
+    e.preventDefault(); $('search').focus();
+  }
+});
+/* 面板拖动：避免遮挡 ChatGPT 内容（WCAG 2.4.11） */
+(function enableDrag() {
+  const head = $('panelHead'), panel = $('panel');
+  head.addEventListener('mousedown', e => {
+    if (e.target.closest('button') || e.button !== 0) return;
+    const r = panel.getBoundingClientRect();
+    panel.style.left = r.left + 'px'; panel.style.top = r.top + 'px';
+    panel.style.right = 'auto'; panel.style.bottom = 'auto';
+    state.drag = { x: e.clientX, y: e.clientY, l: r.left, t: r.top };
+    e.preventDefault();
+  });
+  document.addEventListener('mousemove', e => {
+    if (!state.drag) return;
+    const d = state.drag, r = panel.getBoundingClientRect();
+    panel.style.left = Math.max(0, Math.min(innerWidth - r.width, d.l + e.clientX - d.x)) + 'px';
+    panel.style.top = Math.max(0, Math.min(innerHeight - 44, d.t + e.clientY - d.y)) + 'px';
+  });
+  document.addEventListener('mouseup', () => { state.drag = null; });
+  head.addEventListener('dblclick', e => {
+    if (e.target.closest('button')) return;
+    panel.style.left = ''; panel.style.top = ''; panel.style.right = ''; panel.style.bottom = '';
+  });
+})();
 
 window.__CBE2__ = { parseDetail, renderFormat, createZip, collectAttachments, extractContent, cleanText };
 })();
