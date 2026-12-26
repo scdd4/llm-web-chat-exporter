@@ -17,6 +17,7 @@
 | iter-06 | v1.3.0 | 2026-12-26 16:50:01 | `033ee871aa835016@v42` | 53637 | `cdf4d7931681` |
 | iter-07 | v1.4.0 | 2026-12-26 20:51:52 | `033ee871aa835016@v59` | 64333 | `7ccabfced813` |
 | iter-08 | v1.4.1 | 2026-12-27 02:21:45 | `033ee871aa835016@v65` | 66428 | `798201158212` |
+| iter-09 | v2.0.0 | 2026-12-27 02:50:26 | `033ee871aa835016@v108` | 102493 | `04ae1d131faf` |
 
 
 ## iter-01 · v1.0.0 — 直连已登录会话的 ChatGPT 批量导出首版
@@ -98,3 +99,14 @@
 - 触发需求：不要放在右下角，卡住了我和对话交互的位置，换一个位置
 - 默认从右下角改为左侧边缘中部细长竖排标签，避开 ChatGPT 底部输入框与发送按钮
 - 面板默认停靠左侧 top:64px，标题栏新增「⇤ 位置」循环切换四种停靠位并持久化到 cbe2:dock
+
+
+## iter-09 · v2.0.0 — ChatGPT / Gemini 双平台与 Deep Research 报告导出
+
+- 真实时间：2026-12-27 02:50:26 +0800
+- 源码快照：`033ee871aa835016@v108` · 102493 字节 · SHA256 `04ae1d131faf7a2ca12a3b79a5932b53195ded0ed983c9d1841192b859320d5a`
+- 触发需求：这个插件能不能自动识别ChatGPT和Gemini，同时添加一个导出Gemini对话的功能，还有一个导出Gemini的deepresearch报告为md文档和PDF的功能
+- 按 location.hostname 自动识别平台并切换 UI，保持 @name/@namespace 兼容已有安装
+- Gemini 适配器：batchexecute observe-replay 学习 MaZiqc 列表 / hNvQHb 内容模板、_reqid 递增、at/bl/f.sid 兜底
+- 解析提问/回答/思考过程，支持分页扫描、当前对话、指定链接、日期过滤、仅深度研究报告筛选与 4 并发 ZIP
+- Deep Research：DOM 提取 structured-content-container[data-test-id="deep-research-block"] .markdown-main-panel，展开 sources-carousel-inline 来源为 [n](url)，支持单篇/批量 MD 与本地打印 PDF
