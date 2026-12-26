@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ChatGPT 会话批量导出（直连已登录会话）
 // @namespace    https://workbuddy.local/chatgpt-export
-// @version      1.2.2
+// @version      1.3.0
 // @description  在已登录的 chatgpt.com 页面按项目多选或按对话逐条选择并导出 Markdown / HTML / JSON / TXT 与附件，打包 ZIP；全程本地处理，零外部依赖。
 // @author       WorkBuddy
 // @match        https://chatgpt.com/*
@@ -21,6 +21,8 @@ const state = {
   projects: [], conversations: [], selected: new Set(),
   scopeMode: 'project', selectedProjects: null, // null = 全选项目；Set 存放勾选的项目 ID（含 __root__）
   pinned: new Set(), // 按对话模式手动添加的对话 ID，扫描时不丢失
+  metaCache: new Map(), // 累积所有已扫描会话元数据，切换项目范围时无需重复请求
+  autoScanTimer: null, concurrencyCap: 99, scannedKeys: new Set(), scanKey: '',
   running: false, paused: false, cancelled: false,
   zipFiles: [], merged: null, failures: [], doneCount: 0, totalCount: 0,
   fontStep: 0
@@ -165,6 +167,7 @@ async function api(path, opts = {}, retries = 3) {
   }
   if (r.status === 429 && retries > 0) {
     state.backoff = Math.min(state.backoff * 2, 8);
+    state.concurrencyCap = Math.min(state.concurrencyCap, 2);
     const wait = Math.max(3, parseInt(r.headers.get('retry-after') || '10', 10) || 10);
     setStatus(`触发限流 429，等待 ${wait}s 后自动继续（退避 ${state.backoff}x）`, 'warn');
     await sleep(wait * 1000);
@@ -619,6 +622,10 @@ input[type=date]::-webkit-calendar-picker-indicator{filter:invert(1);opacity:.85
     <div class="row">
       <span class="lbl">打包</span>
       <select id="pack" style="flex:1;min-width:180px"><option value="files">每对话独立文件（ZIP）</option><option value="merged">按格式合并单文件（ZIP）</option></select>
+      <span class="lbl" style="min-width:36px">并发</span>
+      <select id="concurrency" style="flex:0 0 94px" title="并行请求数，触发 429 时自动降速">
+        <option value="1">1 保守</option><option value="2">2</option><option value="4" selected>4 推荐</option><option value="6">6</option><option value="8">8 激进</option>
+      </select>
       <button class="sm" id="pause" disabled>暂停</button>
       <button class="sm" id="cancel" disabled>取消</button>
       <button class="primary" id="start">开始导出</button>
@@ -637,6 +644,33 @@ const allProjectIds = () => ['__root__', ...state.projects.map(p => p.id)];
 function chosenProjects() {
   const all = allProjectIds();
   return state.selectedProjects === null ? new Set(all) : new Set([...state.selectedProjects].filter(id => all.includes(id)));
+}
+function projectIdOf(c) {
+  if (c._projectId) return c._projectId;
+  if (!c._projectName) return '__root__';
+  const p = state.projects.find(x => x.name === c._projectName);
+  return p ? p.id : '__other__';
+}
+function inChosen(c, chosen) {
+  return chosen.has(projectIdOf(c)) || (!c._projectName && chosen.has('__root__'));
+}
+// 项目勾选即导出范围：从累积缓存重建列表与选中集合，避免残留旧选中项
+function syncScopeFromCache(mode = state.scopeMode) {
+  const chosen = chosenProjects();
+  let list = [...state.metaCache.values()];
+  if (mode === 'project') list = list.filter(c => inChosen(c, chosen));
+  for (const c of state.conversations) if (state.pinned.has(c.id) && !list.some(x => x.id === c.id)) list.unshift(c);
+  state.conversations = list;
+  state.selected = mode === 'conversation'
+    ? new Set([...state.pinned].filter(id => list.some(c => c.id === id)))
+    : new Set(list.map(c => c.id));
+  renderProjectOptions();
+  renderList();
+}
+function scheduleAutoScan() {
+  clearTimeout(state.autoScanTimer);
+  if (state.running) return;
+  state.autoScanTimer = setTimeout(() => { if (state.scopeMode === 'project') doScan(true); }, 350);
 }
 function renderProjectOptions() {
   const chosen = chosenProjects();
@@ -690,6 +724,7 @@ function renderList() {
 function setScope(mode) {
   state.scopeMode = mode;
   updateScopeUI();
+  if (state.metaCache.size || state.conversations.length) syncScopeFromCache(mode);
 }
 $('fab').onclick = () => { const p = $('panel'); p.hidden = !p.hidden; if (!p.hidden) refreshProjects().then(() => { renderProjectOptions(); updateScopeUI(); }); };
 $('close').onclick = () => { $('panel').hidden = true; };
@@ -712,9 +747,11 @@ $('projList').onchange = e => {
   const chosen = chosenProjects();
   e.target.checked ? chosen.add(e.target.value) : chosen.delete(e.target.value);
   state.selectedProjects = chosen;
+  syncScopeFromCache('project');
+  scheduleAutoScan();
 };
-$('projAll').onclick = () => { state.selectedProjects = null; renderProjectOptions(); };
-$('projNone').onclick = () => { state.selectedProjects = new Set(); renderProjectOptions(); };
+$('projAll').onclick = () => { state.selectedProjects = null; syncScopeFromCache('project'); scheduleAutoScan(); };
+$('projNone').onclick = () => { state.selectedProjects = new Set(); syncScopeFromCache('project'); };
 $('search').oninput = renderList;
 $('listProj').onchange = renderList;
 const selectAll = v => { visibleConversations().forEach(c => v ? state.selected.add(c.id) : state.selected.delete(c.id)); renderList(); };
@@ -755,13 +792,16 @@ async function addConversationById() {
   } finally { $('addConv').disabled = false; }
 }
 
-async function doScan() {
+async function doScan(auto = false) {
   if (state.running) return;
   const mode = state.scopeMode;
   const fromVal = $('from').value, toVal = $('to').value;
   const dateFrom = fromVal ? new Date(fromVal).getTime() : 0;
   const dateTo = toVal ? new Date(toVal + 'T23:59:59').getTime() : Infinity;
   const includeArchived = $('archived').checked;
+  const scanKey = `${fromVal}|${toVal}|${includeArchived}`;
+  if (state.scanKey && state.scanKey !== scanKey) state.scannedKeys.clear();
+  state.scanKey = scanKey;
   $('scan').disabled = true;
   try {
     const ok = await refreshProjects();
@@ -770,7 +810,10 @@ async function doScan() {
     let items = [];
     const projNameById = new Map(state.projects.map(p => [p.id, p.name]));
     const tagRoot = arr => arr.forEach(c => {
-      if (!c._projectName && c.gizmo_id && projNameById.has(c.gizmo_id)) c._projectName = projNameById.get(c.gizmo_id);
+      if (!c._projectName && c.gizmo_id && projNameById.has(c.gizmo_id)) {
+        c._projectName = projNameById.get(c.gizmo_id);
+        c._projectId = c.gizmo_id;
+      }
     });
     const fetchRoot = async () => {
       const r = await fetchAllList(dateFrom, dateTo, false);
@@ -779,13 +822,14 @@ async function doScan() {
       return r;
     };
     if (mode === 'project') {
-      if (chosen.has('__root__')) items.push(...await fetchRoot());
+      if (chosen.has('__root__')) { items.push(...await fetchRoot()); state.scannedKeys.add('__root__'); }
       for (const p of state.projects) {
         if (!chosen.has(p.id)) continue;
         try {
           const pItems = await fetchProjectList(p.id, dateFrom, dateTo);
-          pItems.forEach(c => { c._projectName = p.name; });
+          pItems.forEach(c => { c._projectName = p.name; c._projectId = p.id; });
           items.push(...pItems);
+          state.scannedKeys.add(p.id);
         } catch (e) { console.warn(TAG, '项目扫描失败', p.name, e); state.failures.push({ id: p.id, title: '项目：' + p.name, reason: e.message }); }
       }
     } else {
@@ -794,23 +838,17 @@ async function doScan() {
       for (const p of state.projects) {
         try {
           const pItems = await fetchProjectList(p.id, dateFrom, dateTo);
-          pItems.forEach(c => { c._projectName = p.name; });
+          pItems.forEach(c => { c._projectName = p.name; c._projectId = p.id; });
           items.push(...pItems);
+          state.scannedKeys.add(p.id);
         } catch (e) { console.warn(TAG, '项目扫描失败', p.name, e); state.failures.push({ id: p.id, title: '项目：' + p.name, reason: e.message }); }
       }
+      state.scannedKeys.add('__root__');
     }
-    const seen = new Set();
-    const list = items.filter(c => c && c.id && !seen.has(c.id) && seen.add(c.id));
-    // 保留手动指定的对话
-    for (const c of state.conversations) if (state.pinned.has(c.id) && !seen.has(c.id)) { list.push(c); seen.add(c.id); }
-    state.conversations = list;
-    renderProjectOptions();
-    state.selected = mode === 'conversation'
-      ? new Set([...state.pinned].filter(id => seen.has(id)))
-      : new Set(list.map(c => c.id));
-    renderList();
-    const projCount = new Set(list.map(c => c._projectName).filter(Boolean)).size;
-    setStatus(`扫描完成：${list.length} 条对话${projCount ? `（涉及 ${projCount} 个项目）` : ''}，已选 ${state.selected.size} 条${mode === 'conversation' ? '（请逐条勾选需要导出的对话）' : ''}${ok ? `，共识别 ${state.projects.length} 个项目` : ''}`, 'ok');
+    for (const c of items) if (c && c.id) state.metaCache.set(c.id, c);
+    syncScopeFromCache(mode);
+    const projCount = new Set(state.conversations.map(c => c._projectName).filter(Boolean)).size;
+    setStatus(`${auto ? '已同步范围' : '扫描完成'}：${state.conversations.length} 条对话${projCount ? `（涉及 ${projCount} 个项目）` : ''}，已选 ${state.selected.size} 条${mode === 'conversation' ? '（请逐条勾选需要导出的对话）' : ''}${ok ? `，共识别 ${state.projects.length} 个项目` : ''}`, 'ok');
   } catch (e) {
     setStatus('扫描失败：' + e.message, 'err');
   } finally { $('scan').disabled = false; setProgress(-1); }
@@ -818,55 +856,87 @@ async function doScan() {
 
 async function doExport() {
   if (state.running) return;
+  clearTimeout(state.autoScanTimer);
   const fmts = [...root.querySelectorAll('.fmt:checked')].map(e => e.value);
   if (!fmts.length) { setStatus('请至少选择一种导出格式', 'err'); return; }
-  const list = state.conversations.filter(c => state.selected.has(c.id));
-  if (!list.length) { setStatus('没有选中的对话', 'err'); return; }
+  // 按项目模式：导出前强制以当前勾选项目为准，未扫描过的项目自动补扫
+  if (state.scopeMode === 'project') {
+    const chosen = chosenProjects();
+    if (!chosen.size) { setStatus('请至少勾选一个项目（或「根目录对话」）', 'err'); return; }
+    if ([...chosen].some(id => !state.scannedKeys.has(id))) {
+      setStatus('正在补扫新勾选的项目…', 'info');
+      await doScan(true);
+    }
+    syncScopeFromCache('project');
+  }
+  const chosen = chosenProjects();
+  const list = state.conversations.filter(c => state.selected.has(c.id) &&
+    (state.scopeMode !== 'project' || inChosen(c, chosen)));
+  if (!list.length) { setStatus('没有选中的对话（当前项目范围内无已勾选对话）', 'err'); return; }
   const opt = { frontmatter: $('frontmatter').checked, meta: true, attachments: $('attachments').checked };
   const pack = $('pack').value;
+  const concurrency = Math.max(1, Math.min(8, parseInt($('concurrency').value, 10) || 4));
   state.running = true; state.paused = false; state.cancelled = false;
+  state.backoff = 1; state.concurrencyCap = 99;
   state.zipFiles = []; state.merged = []; state.failures = []; state.doneCount = 0; state.totalCount = list.length;
   $('start').disabled = true; $('pause').disabled = false; $('cancel').disabled = false;
   setProgress(0);
   try {
-    const used = new Set();
-    for (const meta of list) {
-      await checkPause();
-      try {
-        const detail = await fetchDetail(meta.id);
-        const atts = opt.attachments ? collectAttachments(detail) : [];
-        const attMap = new Map(), attEntries = [], attUsed = new Set();
-        for (const a of atts) {
-          await checkPause();
-          const fname = uniquePath(safeName(a.name), attUsed);
-          const bytes = await fetchAttachment(a.id);
-          if (bytes) { attMap.set(a.id, fname); attEntries.push({ name: fname, data: bytes }); }
-          await smartDelay('FILE');
-        }
-        const proj = (meta._projectName || '') ? safeName(meta._projectName) : '_No Project';
-        const base = `${proj}/${safeName(meta.title || 'untitled')}_${meta.id.slice(0, 8)}`;
-        const conv = parseDetail(detail, meta, attMap, pack === 'files' ? `${base}/attachments/` : `${proj}/attachments/`);
-        if (!conv) throw new Error('无可导出的消息节点');
-        if (pack === 'files') {
-          for (const f of fmts) {
-            const ext = f === 'md' ? 'md' : f === 'html' ? 'html' : f === 'json' ? 'json' : 'txt';
-            state.zipFiles.push({ name: uniquePath(`${base}.${ext}`, used), data: renderFormat(conv, f, opt) });
+    const results = new Array(list.length);
+    let cursor = 0;
+    const worker = async () => {
+      while (cursor < list.length) {
+        if (state.cancelled) return;
+        await checkPause();
+        const i = cursor++, meta = list[i];
+        try {
+          if (concurrency > 1) await sleep((60 + Math.random() * 140) * state.backoff);
+          const detail = await fetchDetail(meta.id);
+          const atts = opt.attachments ? collectAttachments(detail) : [];
+          const attMap = new Map(), attEntries = [], attUsed = new Set();
+          for (const a of atts) {
+            await checkPause();
+            const fname = uniquePath(safeName(a.name), attUsed);
+            const bytes = await fetchAttachment(a.id);
+            if (bytes) { attMap.set(a.id, fname); attEntries.push({ name: fname, data: bytes }); }
+            if (concurrency > 1) await sleep((40 + Math.random() * 80) * state.backoff);
+            else await smartDelay('FILE');
           }
-          for (const a of attEntries) state.zipFiles.push({ name: `${base}/attachments/${a.name}`, data: a.data });
-        } else {
-          state.merged.push({ conv, attEntries, proj });
+          const proj = (meta._projectName || '') ? safeName(meta._projectName) : '_No Project';
+          const base = `${proj}/${safeName(meta.title || 'untitled')}_${meta.id.slice(0, 8)}`;
+          const conv = parseDetail(detail, meta, attMap, pack === 'files' ? `${base}/attachments/` : `${proj}/attachments/`);
+          if (!conv) throw new Error('无可导出的消息节点');
+          const files = [];
+          if (pack === 'files') {
+            for (const f of fmts) {
+              const ext = f === 'md' ? 'md' : f === 'html' ? 'html' : f === 'json' ? 'json' : 'txt';
+              files.push({ name: `${base}.${ext}`, data: renderFormat(conv, f, opt) });
+            }
+          }
+          results[i] = { ok: true, conv, files, attEntries, proj, base };
+        } catch (e) {
+          if (e.message === '__CANCELLED__') throw e;
+          results[i] = { ok: false };
+          state.failures.push({ id: meta.id, title: meta.title, reason: e.message });
+          console.warn(TAG, '单条导出失败', meta.id, e);
         }
-      } catch (e) {
-        if (e.message === '__CANCELLED__') throw e;
-        state.failures.push({ id: meta.id, title: meta.title, reason: e.message });
-        console.warn(TAG, '单条导出失败', meta.id, e);
+        state.doneCount++;
+        setProgress(state.doneCount / state.totalCount * 100);
+        setStatus(`导出中 ${state.doneCount}/${state.totalCount}（${concurrency} 并发）：${meta.title || meta.id}${state.failures.length ? `（失败 ${state.failures.length}）` : ''}`);
+        if (concurrency === 1) await smartDelay('DETAIL');
       }
-      state.doneCount++;
-      setProgress(state.doneCount / state.totalCount * 100);
-      setStatus(`导出中 ${state.doneCount}/${state.totalCount}：${meta.title || meta.id}${state.failures.length ? `（失败 ${state.failures.length}）` : ''}`);
-      await smartDelay('DETAIL');
-    }
+    };
+    await Promise.all(Array.from({ length: Math.min(concurrency, list.length) }, () => worker()));
     if (state.cancelled) throw new Error('__CANCELLED__');
+    // 按原始顺序汇总，避免并发文件名去重竞态
+    const used = new Set();
+    for (const r of results) {
+      if (!r || !r.ok) continue;
+      if (pack === 'files') {
+        for (const f of r.files) state.zipFiles.push({ name: uniquePath(f.name, used), data: f.data });
+        for (const a of r.attEntries) state.zipFiles.push({ name: uniquePath(`${r.base}/attachments/${a.name}`, used), data: a.data });
+      } else state.merged.push({ conv: r.conv, attEntries: r.attEntries, proj: r.proj });
+    }
     const stamp = new Date().toISOString().slice(0, 10);
     setStatus('正在生成 ZIP…');
     if (pack === 'merged') {
