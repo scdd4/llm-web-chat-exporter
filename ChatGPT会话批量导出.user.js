@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ChatGPT 会话批量导出（直连已登录会话）
 // @namespace    https://workbuddy.local/chatgpt-export
-// @version      1.4.0
+// @version      1.4.1
 // @description  在已登录的 chatgpt.com 页面按项目多选或按对话逐条选择并导出 Markdown / HTML / JSON / TXT 与附件，打包 ZIP；全程本地处理，零外部依赖。
 // @author       WorkBuddy
 // @match        https://chatgpt.com/*
@@ -26,7 +26,7 @@ const state = {
   running: false, paused: false, cancelled: false,
   zipFiles: [], merged: null, failures: [], doneCount: 0, totalCount: 0,
   fontStep: 0, listLimit: 100, sortBy: 'updated_desc',
-  startTime: 0, lastRun: null, retryIds: null, drag: null
+  startTime: 0, lastRun: null, retryIds: null, drag: null, dock: 'left'
 };
 const FONT_SIZES = [15, 17, 19];
 
@@ -523,10 +523,19 @@ root.innerHTML = `
 <style>
 :host{--fs:15px;all:initial;color-scheme:dark;font:var(--fs)/1.6 -apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;color:#f2f5fa}
 *{box-sizing:border-box}
-#fab{position:fixed;right:22px;bottom:22px;background:#10a37f;color:#fff;border:0;border-radius:99px;padding:12px 20px;font:inherit;font-weight:650;font-size:.95em;cursor:pointer;box-shadow:0 6px 24px rgba(0,0,0,.45)}
+#fab{position:fixed;background:#10a37f;color:#fff;border:0;border-radius:99px;padding:12px 20px;font:inherit;font-weight:650;font-size:.95em;cursor:pointer;box-shadow:0 6px 24px rgba(0,0,0,.45);transition:padding .12s,border-radius .12s}
 #fab:hover{background:#0d8c6d}
-#panel{position:fixed;right:22px;bottom:74px;width:720px;max-width:calc(100vw - 36px);height:min(860px,calc(100vh - 100px));background:#151b26;border:1px solid #3b475c;border-radius:14px;box-shadow:0 18px 60px rgba(0,0,0,.6);display:flex;flex-direction:column;overflow:hidden}
+#panel{position:fixed;width:min(680px,calc(100vw - 84px));max-width:calc(100vw - 36px);height:min(820px,calc(100vh - 84px));background:#151b26;border:1px solid #3b475c;border-radius:14px;box-shadow:0 18px 60px rgba(0,0,0,.6);display:flex;flex-direction:column;overflow:hidden}
 #panel[hidden]{display:none}
+/* 悬浮停靠位置：默认左侧贴边细标签，避开对话输入框与发送按钮 */
+:host([data-dock="left"]) #fab{left:0;top:50%;right:auto;bottom:auto;transform:translateY(-50%);writing-mode:vertical-rl;text-orientation:upright;letter-spacing:3px;border-radius:0 10px 10px 0;padding:16px 9px;font-size:.86em}
+:host([data-dock="left"]) #panel{left:42px;top:64px;right:auto;bottom:auto}
+:host([data-dock="topright"]) #fab{right:18px;top:64px;left:auto;bottom:auto}
+:host([data-dock="topright"]) #panel{right:18px;top:116px;left:auto;bottom:auto}
+:host([data-dock="topleft"]) #fab{left:18px;top:64px;right:auto;bottom:auto}
+:host([data-dock="topleft"]) #panel{left:18px;top:116px;right:auto;bottom:auto}
+:host([data-dock="bottomleft"]) #fab{left:18px;bottom:18px;right:auto;top:auto}
+:host([data-dock="bottomleft"]) #panel{left:18px;bottom:74px;right:auto;top:auto}
 header{padding:14px 18px;background:#1d2432;border-bottom:1px solid #3b475c;display:flex;align-items:center;gap:12px}
 header b{font-size:1.08em;letter-spacing:.2px}header .sp{flex:1}.hint{color:#a9b6cc;font-size:.82em}
 button{font:inherit;font-size:.92em;cursor:pointer;border:1px solid #46536b;background:#283244;color:#f2f5fa;border-radius:8px;padding:8px 13px;transition:.12s}
@@ -605,7 +614,7 @@ header button{cursor:pointer}
 </style>
 <button id="fab" title="ChatGPT 会话批量导出">⬇ 批量导出</button>
 <div id="panel" hidden role="dialog" aria-modal="false" aria-labelledby="panelTitle">
-  <header id="panelHead"><b id="panelTitle">ChatGPT 会话批量导出</b><span class="sp"></span><span class="hint">本地直连 · 不上传</span><button class="sm ghost" id="fontBtn" title="切换字号" aria-label="切换字号">A+</button><button class="sm ghost" id="close" title="关闭面板（Esc）" aria-label="关闭面板">✕</button></header>
+  <header id="panelHead"><b id="panelTitle">ChatGPT 会话批量导出</b><span class="sp"></span><span class="hint">本地直连 · 不上传</span><button class="sm ghost" id="dockBtn" title="切换悬浮位置" aria-label="切换悬浮位置">⇤ 左侧</button><button class="sm ghost" id="fontBtn" title="切换字号" aria-label="切换字号">A+</button><button class="sm ghost" id="close" title="关闭面板（Esc）" aria-label="关闭面板">✕</button></header>
   <div id="cfg">
     <div class="row"><span class="lbl">范围</span>
       <div class="tabs" id="scopeTabs" role="tablist" aria-label="导出范围模式">
@@ -809,6 +818,32 @@ $('fontBtn').onclick = () => {
   host.style.setProperty('--fs', FONT_SIZES[state.fontStep] + 'px');
   $('fontBtn').textContent = FONT_SIZES[state.fontStep] >= 19 ? 'A-' : 'A+';
 };
+/* 悬浮位置切换：默认左侧贴边，避开 ChatGPT 底部输入框与发送按钮 */
+const DOCKS = [
+  { id: 'left', label: '左侧', title: '左侧贴边（避开对话输入区）' },
+  { id: 'topright', label: '右上', title: '右上角' },
+  { id: 'topleft', label: '左上', title: '左上角' },
+  { id: 'bottomleft', label: '左下', title: '左下角' }
+];
+function applyDock(id) {
+  const d = DOCKS.find(x => x.id === id) || DOCKS[0];
+  state.dock = d.id;
+  host.setAttribute('data-dock', d.id);
+  $('dockBtn').textContent = '⇤ ' + d.label;
+  $('dockBtn').title = '悬浮位置：' + d.title + '（点击切换）';
+  const p = $('panel');
+  p.style.left = p.style.top = p.style.right = p.style.bottom = '';
+  try { localStorage.setItem('cbe2:dock', d.id); } catch (e) {}
+}
+$('dockBtn').onclick = () => {
+  const i = DOCKS.findIndex(x => x.id === state.dock);
+  const next = DOCKS[(i + 1) % DOCKS.length];
+  applyDock(next.id);
+  setStatus('悬浮位置已切换至：' + next.title, 'info');
+};
+let savedDock = 'left';
+try { savedDock = localStorage.getItem('cbe2:dock') || 'left'; } catch (e) {}
+applyDock(savedDock);
 $('refreshProj').onclick = async () => {
   const ok = await refreshProjects();
   renderProjectOptions();
@@ -1155,7 +1190,7 @@ document.addEventListener('keydown', e => {
   document.addEventListener('mouseup', () => { state.drag = null; });
   head.addEventListener('dblclick', e => {
     if (e.target.closest('button')) return;
-    panel.style.left = ''; panel.style.top = ''; panel.style.right = ''; panel.style.bottom = '';
+    applyDock(state.dock);
   });
 })();
 
