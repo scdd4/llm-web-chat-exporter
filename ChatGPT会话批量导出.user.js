@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ChatGPT 会话批量导出（直连已登录会话）
 // @namespace    https://workbuddy.local/chatgpt-export
-// @version      1.2.1
+// @version      1.2.2
 // @description  在已登录的 chatgpt.com 页面按项目多选或按对话逐条选择并导出 Markdown / HTML / JSON / TXT 与附件，打包 ZIP；全程本地处理，零外部依赖。
 // @author       WorkBuddy
 // @match        https://chatgpt.com/*
@@ -156,7 +156,7 @@ function smartDelay(kind) {
 }
 async function api(path, opts = {}, retries = 3) {
   const token = await getToken();
-  const headers = { Authorization: `Bearer ${token}` };
+  const headers = { Authorization: `Bearer ${token}`, 'X-Authorization': `Bearer ${token}` };
   if (state.accountId) headers['chatgpt-account-id'] = state.accountId;
   if (opts.headers) Object.assign(headers, opts.headers);
   const r = await fetch(path, { ...opts, headers, credentials: 'same-origin' });
@@ -185,31 +185,48 @@ function currentChatId() {
   return m ? m[1] : null;
 }
 async function refreshProjects() {
-  // 通过项目接口获取真实项目列表，避免把侧栏对话标题误当作项目
+  // 与 pionxzh/chatgpt-exporter 一致：/gizmos/snorlax/sidebar 的响应为 items[i].gizmo.gizmo（双层嵌套），需按 cursor 分页
+  let apiCount = 0, lastErr = '';
   try {
-    const r = await api('/backend-api/gizmos/snorlax/sidebar?conversations_per_gizmo=1&owned_only=true');
-    if (r.ok) {
+    const out = [], seen = new Set(), seenCursors = new Set();
+    let cursor = null;
+    for (let page = 0; page < 20; page++) {
+      const url = '/backend-api/gizmos/snorlax/sidebar?conversations_per_gizmo=0' +
+        (cursor !== null ? '&cursor=' + encodeURIComponent(cursor) : '');
+      const r = await api(url);
+      if (!r.ok) throw new Error('HTTP ' + r.status);
       const j = await r.json();
       const items = Array.isArray(j.items) ? j.items : (Array.isArray(j.gizmos) ? j.gizmos : []);
-      const out = [], seen = new Set();
+      apiCount += items.length;
       for (const it of items) {
-        const g = it.gizmo || it;
+        // 兼容双层嵌套 items[i].gizmo.gizmo 与单层字段
+        const g = it?.gizmo?.gizmo || it?.gizmo || it;
         const name = g?.display?.name || g?.name || g?.title;
         if (g?.id && name && !seen.has(g.id)) { seen.add(g.id); out.push({ id: g.id, name }); }
       }
-      if (out.length) { state.projects = out; return true; }
+      cursor = j.cursor ?? null;
+      if (cursor === null || seenCursors.has(cursor)) break;
+      seenCursors.add(cursor);
+      await smartDelay('LIST');
     }
-  } catch (e) { console.warn(TAG, '项目列表接口不可用', e); }
-  // 严格 DOM 兜底：仅匹配项目自身链接 /g/g-p-xxx，排除项目内对话 /g/g-p-xxx/c/...
+    if (out.length) {
+      state.projects = out;
+      console.log(TAG, '项目列表已加载', out.length, '个');
+      return true;
+    }
+    console.warn(TAG, '项目接口返回 0 个可用项目，原始条目数：', apiCount, '；尝试 DOM 兜底');
+  } catch (e) { lastErr = e.message; console.warn(TAG, '项目列表接口不可用', e); }
+  // 严格 DOM 兜底：仅匹配项目自身链接 /g/<id>，排除项目内对话 /g/<id>/c/...
   const out = [], seen = new Set();
-  document.querySelectorAll('a[href^="/g/g-p-"]').forEach(a => {
+  document.querySelectorAll('a[href^="/g/"]').forEach(a => {
     const href = a.getAttribute('href') || '';
     if (href.includes('/c/')) return;
-    const m = href.match(/^\/g\/(g-p-[a-f0-9]+)/);
+    const m = href.match(/^\/g\/([^/?#]+)/);
     const name = (a.textContent || '').trim();
     if (m && name && !seen.has(m[1])) { seen.add(m[1]); out.push({ id: m[1], name }); }
   });
   state.projects = out;
+  state.projectErr = out.length ? '' : (lastErr || `项目接口返回 ${apiCount} 条但无有效项目`);
   return out.length > 0;
 }
 async function fetchAllList(dateFrom, dateTo, archived = false) {
@@ -238,12 +255,13 @@ async function fetchAllList(dateFrom, dateTo, archived = false) {
 }
 async function fetchProjectList(projectId, dateFrom, dateTo) {
   const all = []; let cursor = '0';
-  while (cursor) {
+  const seenCursors = new Set();
+  while (cursor !== null && cursor !== undefined && cursor !== '') {
     await checkPause();
-    const r = await api(`/backend-api/gizmos/${encodeURIComponent(projectId)}/conversations?cursor=${encodeURIComponent(cursor)}`);
+    const r = await api(`/backend-api/gizmos/${encodeURIComponent(projectId)}/conversations?cursor=${encodeURIComponent(cursor)}&limit=50`);
     if (!r.ok) throw new Error(`项目会话请求失败：HTTP ${r.status}`);
     const data = await r.json();
-    const items = data.items || [];
+    const items = Array.isArray(data.items) ? data.items : [];
     if (!items.length) break;
     let stop = false;
     for (const c of items) {
@@ -252,8 +270,10 @@ async function fetchProjectList(projectId, dateFrom, dateTo) {
       if (!dateTo || u <= dateTo) all.push(c);
     }
     setStatus(`扫描项目会话：${all.length} 条`, 'info');
-    if (stop || !data.cursor || data.cursor === cursor) break;
-    cursor = data.cursor;
+    const next = data.cursor ?? null;
+    if (stop || next === null || seenCursors.has(next)) break;
+    seenCursors.add(next);
+    cursor = next;
     await smartDelay('LIST');
   }
   return all;
@@ -681,7 +701,7 @@ $('fontBtn').onclick = () => {
 $('refreshProj').onclick = async () => {
   const ok = await refreshProjects();
   renderProjectOptions();
-  setStatus(ok ? `已获取 ${state.projects.length} 个真实项目（来自项目接口）` : '未获取到项目列表；仍可导出根目录对话与指定对话', ok ? 'ok' : 'warn');
+  setStatus(ok ? `已获取 ${state.projects.length} 个真实项目（来自项目接口）` : '未获取到项目列表：' + (state.projectErr || '接口返回空') + '；仍可导出根目录对话与指定对话', ok ? 'ok' : 'warn');
 };
 $('scopeTabs').onclick = e => {
   const b = e.target.closest('button[data-mode]');
@@ -748,9 +768,14 @@ async function doScan() {
     let chosen = chosenProjects();
     if (mode === 'project' && !chosen.size) throw new Error('请至少勾选一个项目（或「根目录对话」）');
     let items = [];
+    const projNameById = new Map(state.projects.map(p => [p.id, p.name]));
+    const tagRoot = arr => arr.forEach(c => {
+      if (!c._projectName && c.gizmo_id && projNameById.has(c.gizmo_id)) c._projectName = projNameById.get(c.gizmo_id);
+    });
     const fetchRoot = async () => {
       const r = await fetchAllList(dateFrom, dateTo, false);
       if (includeArchived) r.push(...await fetchAllList(dateFrom, dateTo, true));
+      tagRoot(r);
       return r;
     };
     if (mode === 'project') {
