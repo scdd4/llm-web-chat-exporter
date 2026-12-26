@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         ChatGPT 会话批量导出（直连已登录会话）
 // @namespace    https://workbuddy.local/chatgpt-export
-// @version      1.1.0
-// @description  在已登录的 chatgpt.com 页面批量拉取全部/项目/当前对话，导出 Markdown / HTML / JSON / TXT 与附件，打包 ZIP；全程本地处理，零外部依赖。
+// @version      1.2.0
+// @description  在已登录的 chatgpt.com 页面按项目多选或按对话逐条选择并导出 Markdown / HTML / JSON / TXT 与附件，打包 ZIP；全程本地处理，零外部依赖。
 // @author       WorkBuddy
 // @match        https://chatgpt.com/*
 // @match        https://chat.openai.com/*
@@ -19,6 +19,8 @@ const STORE_PREFIX = 'cbe2:detail:';
 const state = {
   token: null, accountId: null, backoff: 1, streak: 0,
   projects: [], conversations: [], selected: new Set(),
+  scopeMode: 'project', selectedProjects: null, // null = 全选项目；Set 存放勾选的项目 ID（含 __root__）
+  pinned: new Set(), // 按对话模式手动添加的对话 ID，扫描时不丢失
   running: false, paused: false, cancelled: false,
   zipFiles: [], merged: null, failures: [], doneCount: 0, totalCount: 0,
   fontStep: 0
@@ -515,6 +517,18 @@ input[type=checkbox]{width:16px;height:16px;accent-color:#4f8cff;cursor:pointer}
 .row .lbl{color:#a9b6cc;font-size:.86em;min-width:52px}
 #cfg input[type=date]{width:148px}#cfg select{flex:1;min-width:180px}
 #cfg .datewrap{display:flex;align-items:center;gap:8px;flex:1;min-width:260px}
+.tabs{display:inline-flex;gap:5px;background:#0f141d;padding:4px;border-radius:9px;border:1px solid #46536b}
+.tabs button{border:0;background:transparent;padding:7px 15px;font-weight:600;color:#b6c2d6}
+.tabs button.on{background:#2563eb;color:#fff}
+.tabs button:hover:not(.on){color:#fff;background:#283244}
+#projBox,#convBox{display:none;background:#121824;border:1px solid #3b475c;border-radius:9px;padding:10px 12px}
+#projBox.show,#convBox.show{display:block}
+#projList{max-height:142px;overflow:auto;display:flex;flex-direction:column;gap:5px;margin:8px 0 4px}
+#projList label{padding:5px 7px;border-radius:6px;background:#1b2433;cursor:pointer}
+#projList label:hover{background:#263348}
+#projList .pname{font-weight:600}#projList .pcount{color:#a9b6cc;font-size:.82em;margin-left:8px}
+#convUrl{flex:1;min-width:240px}
+.pickerHead{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 #tools{padding:11px 18px;border-bottom:1px solid #3b475c;display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:#171e29}
 #tools input[type=text]{flex:1;min-width:150px}
 #stat{font-size:.84em;color:#b6c2d6;margin-left:auto}
@@ -533,11 +547,29 @@ input[type=checkbox]{width:16px;height:16px;accent-color:#4f8cff;cursor:pointer}
 <div id="panel" hidden>
   <header><b>ChatGPT 会话批量导出</b><span class="sp"></span><span class="hint">本地直连 · 不上传</span><button class="sm ghost" id="fontBtn" title="切换字号">A+</button><button class="sm ghost" id="close">✕</button></header>
   <div id="cfg">
-    <div class="row"><span class="lbl">范围</span><select id="source"></select><button class="sm" id="refreshProj">刷新项目</button></div>
+    <div class="row"><span class="lbl">范围</span>
+      <div class="tabs" id="scopeTabs">
+        <button data-mode="project" class="on">按项目</button>
+        <button data-mode="conversation">按对话</button>
+        <button data-mode="all">全部</button>
+      </div>
+      <button class="sm ghost" id="refreshProj">刷新项目</button>
+    </div>
+    <div id="projBox" class="show">
+      <div class="pickerHead"><b>勾选要导出的项目</b><span class="hint">可多选，扫描后仍可逐条勾选对话</span><span style="flex:1"></span>
+        <button class="sm ghost" id="projAll">全选项目</button><button class="sm ghost" id="projNone">清空项目</button></div>
+      <div id="projList"></div>
+    </div>
+    <div id="convBox">
+      <div class="pickerHead"><b>指定单条对话</b><span class="hint">粘贴 chatgpt.com/c/… 链接或对话 ID</span></div>
+      <div class="row" style="margin-top:8px"><input type="text" id="convUrl" placeholder="https://chatgpt.com/c/对话ID"><button class="sm" id="addConv">添加对话</button><button class="sm ghost" id="addCurrent">添加当前对话</button></div>
+      <div class="hint" style="margin-top:6px">或点击「扫描会话」加载全部对话，在下方按标题搜索并逐条勾选。</div>
+    </div>
     <div class="row"><span class="lbl">日期</span><div class="datewrap"><input type="date" id="from"><span class="hint">至</span><input type="date" id="to"></div><label><input type="checkbox" id="archived"> 含归档</label><button class="sm primary" id="scan">扫描会话</button></div>
   </div>
   <div id="tools">
     <input type="text" id="search" placeholder="按标题筛选…">
+    <select id="listProj" style="flex:0 1 180px;min-width:120px"><option value="">全部项目</option></select>
     <button class="sm ghost" id="selAll">全选</button><button class="sm ghost" id="selNone">清空</button><button class="sm ghost" id="selInv">反选</button>
     <span id="stat">尚未扫描</span>
   </div>
@@ -570,28 +602,65 @@ const setStatus = (msg, cls = '') => { const e = $('status'); e.textContent = ms
 const setProgress = p => { $('bar').style.display = p >= 0 ? 'block' : 'none'; $('bar').firstElementChild.style.width = Math.max(0, Math.min(100, p)) + '%'; };
 
 /* ---------- 界面逻辑 ---------- */
-function updateSourceOptions() {
-  const sel = $('source'), prev = sel.value;
-  const cid = currentChatId();
-  sel.innerHTML =
-    '<option value="__all__">全部对话（根目录 + 所有项目）</option>' +
-    '<option value="__root__">仅根目录对话</option>' +
-    (cid ? '<option value="__current__">当前打开的对话</option>' : '') +
-    state.projects.map(p => `<option value="p:${esc(p.id)}">项目：${esc(p.name)}</option>`).join('');
-  sel.value = [...sel.options].some(o => o.value === prev) ? prev : '__all__';
+const allProjectIds = () => ['__root__', ...state.projects.map(p => p.id)];
+function chosenProjects() {
+  const all = allProjectIds();
+  return state.selectedProjects === null ? new Set(all) : new Set([...state.selectedProjects].filter(id => all.includes(id)));
+}
+function renderProjectOptions() {
+  const chosen = chosenProjects();
+  const counts = new Map();
+  for (const c of state.conversations) {
+    const k = c._projectName || '__root__';
+    counts.set(k, (counts.get(k) || 0) + 1);
+  }
+  const rootN = counts.get('__root__') || 0;
+  const rows = [`<label><input type="checkbox" class="pchk" value="__root__" ${chosen.has('__root__') ? 'checked' : ''}><span class="pname">根目录对话（无项目）</span>${rootN ? `<span class="pcount">${rootN} 条</span>` : ''}</label>`];
+  for (const p of state.projects) {
+    const n = counts.get(p.name) || 0;
+    rows.push(`<label><input type="checkbox" class="pchk" value="${esc(p.id)}" ${chosen.has(p.id) ? 'checked' : ''}><span class="pname">${esc(p.name)}</span>${n ? `<span class="pcount">${n} 条</span>` : ''}</label>`);
+  }
+  $('projList').innerHTML = rows.join('') || '<div class="hint">暂无项目，可点「刷新项目」重试</div>';
+}
+function updateScopeUI() {
+  const mode = state.scopeMode;
+  $('scopeTabs').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.mode === mode));
+  $('projBox').classList.toggle('show', mode === 'project');
+  $('convBox').classList.toggle('show', mode === 'conversation');
+  $('scan').textContent = mode === 'project' ? '扫描所选项目' : mode === 'conversation' ? '扫描可选对话' : '扫描全部会话';
+}
+function updateListProjOptions() {
+  const sel = $('listProj'), prev = sel.value;
+  const names = [...new Set(state.conversations.map(c => c._projectName).filter(Boolean))];
+  sel.innerHTML = '<option value="">全部项目</option>' +
+    (state.conversations.some(c => !c._projectName) ? '<option value="__root__">仅根目录对话</option>' : '') +
+    names.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join('');
+  sel.value = [...sel.options].some(o => o.value === prev) ? prev : '';
+}
+function visibleConversations() {
+  const q = $('search').value.trim().toLowerCase();
+  const pf = $('listProj').value;
+  return state.conversations.filter(c => {
+    if (pf && (pf === '__root__' ? !!c._projectName : c._projectName !== pf)) return false;
+    return !q || (c.title || '').toLowerCase().includes(q);
+  });
 }
 function renderList() {
-  const q = $('search').value.trim().toLowerCase();
-  const list = state.conversations.filter(c => !q || (c.title || '').toLowerCase().includes(q));
+  updateListProjOptions();
+  const list = visibleConversations();
   $('stat').textContent = `${list.length} / ${state.conversations.length} 条 · 已选 ${state.selected.size}`;
   $('list').innerHTML = list.map(c => `
     <div class="item ${state.selected.has(c.id) ? 'sel' : ''}" data-id="${esc(c.id)}">
       <input type="checkbox" ${state.selected.has(c.id) ? 'checked' : ''}>
       <div class="meta"><div class="t">${esc(c.title || '未命名对话')}</div>
-      <div class="i">${esc(dayKey(c.update_time) || '无日期')}${c._projectName ? '<span class="tag">' + esc(c._projectName) + '</span>' : ''}${c.is_archived ? '<span class="tag">已归档</span>' : ''}</div></div>
+      <div class="i">${esc(dayKey(c.update_time) || '无日期')}${c._projectName ? '<span class="tag">' + esc(c._projectName) + '</span>' : '<span class="tag">根目录</span>'}${c.is_archived ? '<span class="tag">已归档</span>' : ''}</div></div>
     </div>`).join('') || '<div style="text-align:center;color:#a9b6cc;padding:36px">无匹配会话</div>';
 }
-$('fab').onclick = () => { const p = $('panel'); p.hidden = !p.hidden; if (!p.hidden) refreshProjects().then(updateSourceOptions); };
+function setScope(mode) {
+  state.scopeMode = mode;
+  updateScopeUI();
+}
+$('fab').onclick = () => { const p = $('panel'); p.hidden = !p.hidden; if (!p.hidden) refreshProjects().then(() => { renderProjectOptions(); updateScopeUI(); }); };
 $('close').onclick = () => { $('panel').hidden = true; };
 $('fontBtn').onclick = () => {
   state.fontStep = (state.fontStep + 1) % FONT_SIZES.length;
@@ -600,14 +669,27 @@ $('fontBtn').onclick = () => {
 };
 $('refreshProj').onclick = async () => {
   const ok = await refreshProjects();
-  updateSourceOptions();
-  setStatus(ok ? `已获取 ${state.projects.length} 个真实项目（来自项目接口）` : '未获取到项目列表；仍可导出根目录对话与当前对话', ok ? 'ok' : 'warn');
+  renderProjectOptions();
+  setStatus(ok ? `已获取 ${state.projects.length} 个真实项目（来自项目接口）` : '未获取到项目列表；仍可导出根目录对话与指定对话', ok ? 'ok' : 'warn');
 };
+$('scopeTabs').onclick = e => {
+  const b = e.target.closest('button[data-mode]');
+  if (b) setScope(b.dataset.mode);
+};
+$('projList').onchange = e => {
+  if (!e.target.classList.contains('pchk')) return;
+  const chosen = chosenProjects();
+  e.target.checked ? chosen.add(e.target.value) : chosen.delete(e.target.value);
+  state.selectedProjects = chosen;
+};
+$('projAll').onclick = () => { state.selectedProjects = null; renderProjectOptions(); };
+$('projNone').onclick = () => { state.selectedProjects = new Set(); renderProjectOptions(); };
 $('search').oninput = renderList;
-const selectAll = v => { state.conversations.forEach(c => v ? state.selected.add(c.id) : state.selected.delete(c.id)); renderList(); };
+$('listProj').onchange = renderList;
+const selectAll = v => { visibleConversations().forEach(c => v ? state.selected.add(c.id) : state.selected.delete(c.id)); renderList(); };
 $('selAll').onclick = () => selectAll(true);
 $('selNone').onclick = () => selectAll(false);
-$('selInv').onclick = () => { state.conversations.forEach(c => state.selected.has(c.id) ? state.selected.delete(c.id) : state.selected.add(c.id)); renderList(); };
+$('selInv').onclick = () => { visibleConversations().forEach(c => state.selected.has(c.id) ? state.selected.delete(c.id) : state.selected.add(c.id)); renderList(); };
 $('list').onclick = e => {
   const it = e.target.closest('.item'); if (!it) return;
   const id = it.dataset.id;
@@ -616,34 +698,63 @@ $('list').onclick = e => {
   renderList();
 };
 
+async function addConversationById() {
+  const raw = $('convUrl').value.trim();
+  const m = raw.match(/\/c\/([a-zA-Z0-9-]{8,})/) || raw.match(/^([a-zA-Z0-9-]{8,})$/);
+  if (!m) { setStatus('请输入有效的 chatgpt.com/c/… 链接或对话 ID', 'err'); return; }
+  const id = m[1];
+  $('addConv').disabled = true;
+  try {
+    setStatus('正在读取指定对话…');
+    const detail = await fetchDetail(id);
+    const meta = {
+      id, title: detail.title || '未命名对话',
+      create_time: detail.create_time || '', update_time: detail.update_time || '',
+      _projectName: '', _pinned: true
+    };
+    const idx = state.conversations.findIndex(c => c.id === id);
+    if (idx >= 0) state.conversations[idx] = { ...state.conversations[idx], ...meta };
+    else state.conversations.unshift(meta);
+    state.pinned.add(id); state.selected.add(id);
+    $('convUrl').value = '';
+    renderList(); renderProjectOptions();
+    setStatus(`已添加对话「${meta.title}」，可直接开始导出`, 'ok');
+  } catch (e) {
+    setStatus('添加失败：' + e.message + '（请确认链接/ID 正确且已登录）', 'err');
+  } finally { $('addConv').disabled = false; }
+}
+
 async function doScan() {
   if (state.running) return;
+  const mode = state.scopeMode;
   const fromVal = $('from').value, toVal = $('to').value;
   const dateFrom = fromVal ? new Date(fromVal).getTime() : 0;
   const dateTo = toVal ? new Date(toVal + 'T23:59:59').getTime() : Infinity;
   const includeArchived = $('archived').checked;
-  const source = $('source').value;
   $('scan').disabled = true;
   try {
-    const ok = await refreshProjects(); updateSourceOptions();
+    const ok = await refreshProjects();
+    let chosen = chosenProjects();
+    if (mode === 'project' && !chosen.size) throw new Error('请至少勾选一个项目（或「根目录对话」）');
     let items = [];
-    if (source === '__current__') {
-      const cid = currentChatId();
-      if (!cid) throw new Error('当前页面不是对话页，请打开一条 ChatGPT 对话');
-      setStatus('正在读取当前对话…');
-      const detail = await fetchDetail(cid);
-      items = [{ id: cid, title: detail.title || '当前对话', create_time: detail.create_time, update_time: detail.update_time }];
-    } else if (source === '__root__') {
-      items = await fetchAllList(dateFrom, dateTo, false);
-      if (includeArchived) items.push(...await fetchAllList(dateFrom, dateTo, true));
-    } else if (source.startsWith('p:')) {
-      const pid = source.slice(2);
-      items = await fetchProjectList(pid, dateFrom, dateTo);
-      const p = state.projects.find(x => x.id === pid);
-      items.forEach(c => { c._projectName = p ? p.name : '项目'; });
+    const fetchRoot = async () => {
+      const r = await fetchAllList(dateFrom, dateTo, false);
+      if (includeArchived) r.push(...await fetchAllList(dateFrom, dateTo, true));
+      return r;
+    };
+    if (mode === 'project') {
+      if (chosen.has('__root__')) items.push(...await fetchRoot());
+      for (const p of state.projects) {
+        if (!chosen.has(p.id)) continue;
+        try {
+          const pItems = await fetchProjectList(p.id, dateFrom, dateTo);
+          pItems.forEach(c => { c._projectName = p.name; });
+          items.push(...pItems);
+        } catch (e) { console.warn(TAG, '项目扫描失败', p.name, e); state.failures.push({ id: p.id, title: '项目：' + p.name, reason: e.message }); }
+      }
     } else {
-      items = await fetchAllList(dateFrom, dateTo, false);
-      if (includeArchived) items.push(...await fetchAllList(dateFrom, dateTo, true));
+      // 按对话 / 全部：先加载根目录与全部项目作为候选
+      items.push(...await fetchRoot());
       for (const p of state.projects) {
         try {
           const pItems = await fetchProjectList(p.id, dateFrom, dateTo);
@@ -653,11 +764,17 @@ async function doScan() {
       }
     }
     const seen = new Set();
-    state.conversations = items.filter(c => c && c.id && !seen.has(c.id) && seen.add(c.id));
-    state.selected = new Set(state.conversations.map(c => c.id));
+    const list = items.filter(c => c && c.id && !seen.has(c.id) && seen.add(c.id));
+    // 保留手动指定的对话
+    for (const c of state.conversations) if (state.pinned.has(c.id) && !seen.has(c.id)) { list.push(c); seen.add(c.id); }
+    state.conversations = list;
+    renderProjectOptions();
+    state.selected = mode === 'conversation'
+      ? new Set([...state.pinned].filter(id => seen.has(id)))
+      : new Set(list.map(c => c.id));
     renderList();
-    const projCount = new Set(state.conversations.map(c => c._projectName).filter(Boolean)).size;
-    setStatus(`扫描完成：${state.conversations.length} 条对话${projCount ? `（涉及 ${projCount} 个项目）` : ''}${ok ? `，共识别 ${state.projects.length} 个项目` : ''}`, 'ok');
+    const projCount = new Set(list.map(c => c._projectName).filter(Boolean)).size;
+    setStatus(`扫描完成：${list.length} 条对话${projCount ? `（涉及 ${projCount} 个项目）` : ''}，已选 ${state.selected.size} 条${mode === 'conversation' ? '（请逐条勾选需要导出的对话）' : ''}${ok ? `，共识别 ${state.projects.length} 个项目` : ''}`, 'ok');
   } catch (e) {
     setStatus('扫描失败：' + e.message, 'err');
   } finally { $('scan').disabled = false; setProgress(-1); }
@@ -753,6 +870,16 @@ async function doExport() {
     $('pause').textContent = '暂停';
   }
 }
+$('addConv').onclick = addConversationById;
+$('convUrl').onkeydown = e => { if (e.key === 'Enter') addConversationById(); };
+$('addCurrent').onclick = () => {
+  const cid = currentChatId();
+  if (!cid) { setStatus('当前页面不是对话页', 'warn'); return; }
+  $('convUrl').value = cid;
+  addConversationById();
+};
+updateScopeUI();
+renderProjectOptions();
 $('scan').onclick = doScan;
 $('start').onclick = doExport;
 $('pause').onclick = () => {
