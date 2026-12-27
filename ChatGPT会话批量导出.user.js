@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         ChatGPT 会话批量导出（直连已登录会话）
 // @namespace    https://workbuddy.local/chatgpt-export
-// @version      2.2.1
-// @description  自动识别 ChatGPT / Gemini：按项目或逐条批量导出对话为 Markdown / HTML / JSON / TXT；Gemini 额外支持 Deep Research 报告导出为 MD 与 PDF。支持当前对话一键导出、内容预览、增量导出、目录索引、设置记忆与质量自检。v2.2.0 改用顶栏居中标准入口与居中弹出面板，并加固页面挂载。全程本地处理，零外部依赖。
+// @version      2.3.0
+// @description  自动识别 ChatGPT / Gemini：按项目或逐条批量导出对话为 Markdown / HTML / JSON / TXT；Gemini 额外支持 Deep Research 报告导出为 MD 与 PDF。支持当前对话一键导出、内容预览、增量导出、目录索引、设置记忆与质量自检。v2.3.0 适配 2026-12 Gemini 新协议（实时请求构造、置顶+非置顶全量分页、对话分页、DR 文档与引用解析）。全程本地处理，零外部依赖。
 // @author       WorkBuddy
 // @match        https://chatgpt.com/*
 // @match        https://chat.openai.com/*
@@ -65,19 +65,28 @@ const FONT_SIZES = [15, 17, 19];
 /* ---------- Gemini batchexecute observe-replay 拦截器（document-start） ---------- */
 const GEMINI = {
   rpcList: 'MaZiqc', rpcContent: 'hNvQHb',
-  templates: new Map(), maxReqid: 0, origFetch: null, at: null
+  templates: new Map(), maxReqid: 0, origFetch: null, at: null,
+  bl: '', fsid: '', lastTemplate: null
 };
 (function hookGeminiBatch() {
   if (PLATFORM !== 'gemini') return;
   const win = (typeof unsafeWindow !== 'undefined' && unsafeWindow) ? unsafeWindow : window;
   GEMINI.origFetch = typeof win.fetch === 'function' ? win.fetch.bind(win) : null;
+  const bodyStr = b => {
+    if (typeof b === 'string') return b;
+    try { if (b instanceof URLSearchParams) return b.toString(); } catch {}
+    return null;
+  };
   const record = (url, headers, body) => {
     let u; try { u = new URL(url, location.origin); } catch { return; }
     if (!/\/batchexecute/.test(u.pathname)) return;
     const rid = u.searchParams.get('rpcids');
     const n = Number(u.searchParams.get('_reqid'));
     if (Number.isFinite(n) && n > GEMINI.maxReqid) GEMINI.maxReqid = n;
-    if (typeof body !== 'string') return;
+    const blP = u.searchParams.get('bl'); if (blP) GEMINI.bl = blP;
+    const fsidP = u.searchParams.get('f.sid'); if (fsidP) GEMINI.fsid = fsidP;
+    body = bodyStr(body);
+    if (body == null) return;
     const atM = body.match(/(?:^|&)at=([^&]+)/);
     if (atM) { try { GEMINI.at = decodeURIComponent(atM[1]); } catch {} }
     if (!rid) return;
@@ -88,11 +97,12 @@ const GEMINI = {
     for (const id of rid.split(',')) {
       if (id.trim()) GEMINI.templates.set(id.trim(), { url: u.toString(), headers: h, body });
     }
+    GEMINI.lastTemplate = { url: u.toString(), headers: h, body };
   };
   if (typeof win.fetch === 'function') {
     win.fetch = function (input, init) {
       let url = typeof input === 'string' ? input : (input && input.url) || '';
-      if (url && init && typeof init.body === 'string') record(url, init.headers, init.body);
+      if (url && init && init.body != null) record(url, init.headers, init.body);
       return GEMINI.origFetch.apply(win, arguments);
     };
   }
@@ -101,7 +111,7 @@ const GEMINI = {
     const proto = XHR.prototype, open = proto.open, send = proto.send, setH = proto.setRequestHeader;
     proto.open = function (m, u) { this.__cbeUrl = typeof u === 'string' ? u : (u && u.href) || ''; this.__cbeH = {}; return open.apply(this, arguments); };
     proto.setRequestHeader = function (k, v) { if (this.__cbeH) this.__cbeH[k] = v; return setH.apply(this, arguments); };
-    proto.send = function (b) { if (this.__cbeUrl) record(this.__cbeUrl, this.__cbeH, typeof b === 'string' ? b : null); return send.apply(this, arguments); };
+    proto.send = function (b) { if (this.__cbeUrl) record(this.__cbeUrl, this.__cbeH, b); return send.apply(this, arguments); };
   }
 })();
 
@@ -635,32 +645,51 @@ function renderFormat(c, fmt, opt) {
 }
 
 /* ---------- Gemini batchexecute 客户端 ---------- */
-function geminiAt() {
-  if (GEMINI.at) return GEMINI.at;
+function geminiPrefix() {
+  const m = location.pathname.match(/^\/u\/(\d+)(?=\/|$)/);
+  return m ? '/u/' + m[1] : '';
+}
+function geminiAt(refresh = false) {
+  /* 优先用页面自身最近一次 batchexecute 请求携带的 at（服务端已验证可用）；
+     WIZ_global_data.SNlM0e / 隐藏 input / HTML 正则依次兜底 */
+  if (!refresh && GEMINI.at) return GEMINI.at;
+  try {
+    const w = window.WIZ_global_data;
+    if (w && typeof w.SNlM0e === 'string' && w.SNlM0e) return (GEMINI.at = w.SNlM0e);
+  } catch {}
   const inp = document.querySelector('input[name="at"]');
   if (inp && inp.value) return (GEMINI.at = inp.value);
-  const html = document.documentElement.innerHTML || '';
-  let m = html.match(/"SNlM0e":"([^"]+)"/);
-  if (m) return (GEMINI.at = m[1]);
-  try { const v = window.WIZ_global_data && window.WIZ_global_data.SNlM0e; if (v) return (GEMINI.at = v); } catch {}
+  try {
+    const html = document.documentElement.innerHTML || '';
+    const m = html.match(/"SNlM0e":"([^"]+)"/);
+    if (m) return (GEMINI.at = m[1]);
+  } catch {}
+  return GEMINI.at || '';
+}
+/* bl（构建标签，WIZ_global_data.cfb2h）与 f.sid（FdrFJe）：手工构造请求缺失会被服务端以 HTTP 400 拒绝 */
+function geminiBl() {
+  try {
+    const w = window.WIZ_global_data;
+    if (w && typeof w.cfb2h === 'string' && w.cfb2h) return w.cfb2h;
+  } catch {}
+  if (GEMINI.bl) return GEMINI.bl;
+  try {
+    const m = (document.documentElement.innerHTML || '').match(/"cfb2h":"([^"]+)"/);
+    if (m) return m[1];
+  } catch {}
   return '';
 }
-function geminiMeta() {
-  let w = {};
-  try { w = window.WIZ_global_data || {}; } catch {}
-  const html = document.documentElement.innerHTML || '';
-  return {
-    bl: w.cfb2h || (html.match(/"bl":"(boq_[^"]+)"/) || [])[1] || '',
-    sid: w.FdrFJe || (html.match(/"FdrFJe":"([^"]+)"/) || [])[1] || ''
-  };
+function geminiFsid() {
+  try {
+    const w = window.WIZ_global_data;
+    const v = w && w.FdrFJe;
+    if (v != null && String(v)) return String(v);
+  } catch {}
+  return GEMINI.fsid || '';
 }
-function geminiSourcePath() {
-  const segs = location.pathname.replace(/\/+$/, '').split('/').filter(Boolean);
-  let pre = '', i = 0;
-  if (segs[0] === 'u' && /^\d+$/.test(segs[1] || '')) { pre = '/u/' + segs[1]; i = 2; }
-  if (segs[i] === 'app' && segs[i + 1]) return pre + '/app/' + segs[i + 1];
-  if (segs[i] === 'gem' && segs[i + 2]) return pre + '/gem/' + segs[i + 1] + '/' + segs[i + 2];
-  return pre + '/app';
+function geminiReqid() {
+  GEMINI.maxReqid = Math.max(GEMINI.maxReqid + 1, 100001);
+  return String(GEMINI.maxReqid);
 }
 function geminiDecode(text, rpcid) {
   const body = String(text || '').replace(/^\)\]\}'\s*/, '');
@@ -677,50 +706,93 @@ function geminiDecode(text, rpcid) {
   }
   return null;
 }
-function geminiBuildBody(templateBody, rpcid, args) {
-  const p = new URLSearchParams(templateBody);
-  const outer = JSON.parse(p.get('f.req') || '[]');
-  const calls = outer && outer[0];
-  if (!Array.isArray(calls)) throw new Error('Gemini 请求模板结构异常');
-  const entry = calls.find(e => Array.isArray(e) && e[0] === rpcid) || calls[0];
-  if (!Array.isArray(entry) || typeof entry[1] !== 'string') throw new Error('Gemini 请求模板结构异常');
-  const a = JSON.parse(entry[1]);
-  if (Array.isArray(a)) a.splice(0, a.length, ...args);
-  else throw new Error('Gemini 请求参数结构异常');
-  entry[1] = JSON.stringify(a);
-  p.set('f.req', JSON.stringify(outer));
-  return p.toString();
+/* 2026-12 协议修复（HTTP 400 根因）：
+   1) 优先回放页面自身发出的 batchexecute 请求（仅替换 rpcids/f.req/at/_reqid），保证 bl、source-path 等必需参数齐全；
+   2) 手工构造兜底时必须携带 bl（WIZ_global_data.cfb2h）、f.sid 与 x-goog-ext-* 请求头，缺失会被服务端 400 拒绝；
+   3) 支持多组参数变体，遇 400 或结构变化自动降级重试。
+   URL:  /_/BardChatUi/data/batchexecute?rpcids=..&bl=..&hl=..&_reqid=..&rt=c&source-path=/app[&f.sid=..]
+   Body: at=<SNlM0e>&f.req=[[[rpcid, JSON.stringify(args), null, "generic"]]]            */
+function geminiFromTemplate(tpl, rpcid, args) {
+  const u = new URL(tpl.url, location.origin);
+  u.searchParams.set('rpcids', rpcid);
+  u.searchParams.set('_reqid', geminiReqid());
+  let body;
+  try { body = new URLSearchParams(tpl.body); } catch { body = new URLSearchParams(); }
+  const at = geminiAt(false);
+  if (at) body.set('at', at);
+  body.set('f.req', JSON.stringify([[[rpcid, JSON.stringify(args), null, 'generic']]]));
+  const headers = Object.assign({}, tpl.headers);
+  let hasCt = false;
+  for (const k of Object.keys(headers)) if (/^content-type$/i.test(k)) hasCt = true;
+  if (!hasCt) headers['Content-Type'] = 'application/x-www-form-urlencoded;charset=UTF-8';
+  if (!headers['X-Same-Domain']) headers['X-Same-Domain'] = '1';
+  return { url: u.toString(), headers, body: body.toString() };
 }
-async function geminiCall(rpcid, args) {
-  const tpl = GEMINI.templates.get(rpcid);
-  const at = geminiAt();
-  if (!tpl && !at) throw new Error('未获取到 Gemini 会话令牌，请刷新 gemini.google.com 并打开任意对话后重试');
-  for (let attempt = 0; attempt < 2; attempt++) {
-    let url, body, headers;
-    if (tpl) {
-      url = new URL(tpl.url, location.origin);
-      url.searchParams.set('_reqid', String(GEMINI.maxReqid += 100000));
-      body = geminiBuildBody(tpl.body, rpcid, args);
-      headers = tpl.headers || { 'content-type': 'application/x-www-form-urlencoded;charset=UTF-8', 'x-same-domain': '1' };
-    } else {
-      const meta = geminiMeta(), p = new URLSearchParams({
-        rpcids: rpcid, 'source-path': geminiSourcePath(),
-        hl: document.documentElement.lang || 'en', rt: 'c',
-        _reqid: String(GEMINI.maxReqid += 100000)
-      });
-      if (meta.bl) p.set('bl', meta.bl);
-      if (meta.sid) p.set('f.sid', meta.sid);
-      url = new URL('/_/BardChatUi/data/batchexecute?' + p.toString(), location.origin);
-      body = new URLSearchParams({ 'f.req': JSON.stringify([[[rpcid, JSON.stringify(args), null, 'generic']]]), at }).toString();
-      headers = { 'content-type': 'application/x-www-form-urlencoded;charset=UTF-8', 'x-same-domain': '1', accept: '*/*' };
+function geminiManual(rpcid, args) {
+  const pre = geminiPrefix();
+  const q = new URLSearchParams({
+    rpcids: rpcid, 'source-path': pre + '/app',
+    hl: document.documentElement.lang || 'en',
+    _reqid: geminiReqid(), rt: 'c'
+  });
+  const bl = geminiBl(); if (bl) q.set('bl', bl);
+  const fsid = geminiFsid(); if (fsid) q.set('f.sid', fsid);
+  const url = `${location.origin}${pre}/_/BardChatUi/data/batchexecute?${q.toString()}`;
+  const body = new URLSearchParams({
+    at: geminiAt(false), 'f.req': JSON.stringify([[[rpcid, JSON.stringify(args), null, 'generic']]])
+  }).toString();
+  const headers = {
+    'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+    'X-Same-Domain': '1', 'Accept': '*/*',
+    'x-goog-ext-525001261-jspb': '[1,null,null,null,null,null,null,null,[4,5,6,8],null,null,null,null,null,null,null]',
+    'x-goog-ext-73010989-jspb': '[0]'
+  };
+  return { url, headers, body };
+}
+async function geminiCall(rpcid, args, variants) {
+  const vs = (Array.isArray(variants) && variants.length && Array.isArray(variants[0])) ? variants : [args];
+  const tpl = GEMINI.templates.get(rpcid) || GEMINI.lastTemplate;
+  if (!tpl && !geminiAt(false)) throw new Error('未获取到 Gemini 会话令牌（SNlM0e），请刷新 gemini.google.com 并确认已登录后重试');
+  let lastErr = '';
+  for (const v of vs) {
+    const builders = [];
+    if (tpl) builders.push(() => geminiFromTemplate(tpl, rpcid, v));
+    builders.push(() => geminiManual(rpcid, v));
+    for (const build of builders) {
+      let req;
+      try { req = build(); } catch (e) { lastErr = 'Gemini 请求构造失败：' + ((e && e.message) || e); continue; }
+      let rateLimited = false;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        let resp;
+        try {
+          resp = await (GEMINI.origFetch || fetch)(req.url, { method: 'POST', headers: req.headers, body: req.body, credentials: 'include' });
+        } catch (e) { lastErr = 'Gemini 网络请求失败：' + ((e && e.message) || e); await sleep(500); continue; }
+        if (resp.status === 429) {
+          const ra = parseInt(resp.headers.get('retry-after') || '', 10);
+          const wait = Math.min(15, Number.isFinite(ra) && ra > 0 ? ra : 3 * (attempt + 1));
+          setStatus(`Gemini 触发限流（HTTP 429），等待 ${wait}s 后重试…`, 'warn');
+          lastErr = 'Gemini 请求被限流（HTTP 429）';
+          rateLimited = true;
+          await sleep(wait * 1000);
+          continue;
+        }
+        if (resp.ok) {
+          const payload = geminiDecode(await resp.text(), rpcid);
+          if (payload != null) return payload;
+          lastErr = `Gemini 响应中未找到 ${rpcid} 数据（接口结构可能已变更）`;
+          break;
+        }
+        let snip = '';
+        try { snip = (await resp.text()).replace(/\s+/g, ' ').trim().slice(0, 160); } catch {}
+        lastErr = `Gemini 请求失败：HTTP ${resp.status}${snip ? `（${snip}）` : ''}`;
+        if ([400, 401, 403].includes(resp.status)) break;
+        await sleep(400);
+        break;
+      }
+      if (rateLimited) throw new Error(lastErr);
     }
-    const resp = await (GEMINI.origFetch || fetch)(url.toString(), { method: 'POST', headers, body, credentials: 'include' });
-    if (!resp.ok) throw new Error(`Gemini 请求失败：HTTP ${resp.status}`);
-    const payload = geminiDecode(await resp.text(), rpcid);
-    if (payload != null) return payload;
-    await sleep(600);
   }
-  return null;
+  throw new Error(lastErr || 'Gemini 请求失败');
 }
 /* 解析 hNvQHb 响应中的用户提问、回答与思考过程（兼容最小 turn 容器与顺序遍历） */
 const gStrings = (n, out = []) => {
@@ -842,61 +914,287 @@ function geminiExtractBlocks(payload) {
     return a.tsPair[0] - b.tsPair[0] || a.tsPair[1] - b.tsPair[1];
   });
 }
+/* ---------- Gemini 2026-12 协议解析（MaZiqc 列表 / hNvQHb 分页轮次 / DR 文档） ---------- */
+const gNested = (v, path) => { let x = v; for (const i of path) { if (x == null) return undefined; x = x[i]; } return x; };
+/* JSPB 稀疏字段：字段 N 位于索引 N，或收集在末位 dict 的 "N+1" 键下（与 gemini_webapi get_field 一致） */
+const gField = (arr, n) => {
+  if (!Array.isArray(arr)) return undefined;
+  if (arr[n] !== undefined) return arr[n];
+  const last = arr[arr.length - 1];
+  if (last && typeof last === 'object' && !Array.isArray(last)) {
+    const v = last[String(n + 1)];
+    if (v !== undefined) return v;
+  }
+  return undefined;
+};
+/* 轮次结构判定：t[0]=[chatId,turnId]，t[2]=提问容器，t[3]=候选容器 */
+const gIsTurn = t => Array.isArray(t) && t.length > 2 && Array.isArray(t[0]) && (Array.isArray(t[2]) || Array.isArray(t[3]));
+/* 宽容定位 turns：正常在 payload[0]，结构变化时扫描前几个顶层槽位 */
+const gFindTurns = p => {
+  if (!Array.isArray(p)) return [];
+  if (Array.isArray(p[0]) && p[0].some(gIsTurn)) return p[0];
+  for (let i = 1; i < Math.min(p.length, 5); i++) {
+    const c = p[i];
+    if (Array.isArray(c) && c.some(gIsTurn)) return c;
+  }
+  return Array.isArray(p[0]) ? p[0] : [];
+};
+const DR_TITLE_RE = /deep\s*research|深度研究|研究报告|调研报告|研究简报|研究综述|research\s+(?:report|brief)|literature\s+review|白皮书/i;
+const isDRTitle = s => DR_TITLE_RE.test(String(s || ''));
+function gCiteMap(groups) {
+  const out = new Map();
+  if (!Array.isArray(groups)) return out;
+  for (const g of groups) {
+    const marker = gNested(g, [0, 0]);
+    const entries = gNested(g, [1]);
+    if (typeof marker !== 'string' || !Array.isArray(entries)) continue;
+    const mm = marker.match(/\[cite:\s*([\d,\s]+)\]/i);
+    const nums = (mm ? mm[1] : marker).match(/\d+/g) || [];
+    nums.forEach((num, i) => {
+      const n = parseInt(num, 10);
+      if (!Number.isFinite(n) || out.has(n)) return;
+      const e = entries[i];
+      const url = gNested(e, [3, 0, 1]);
+      const title = gNested(e, [3, 0, 2]);
+      if (typeof url === 'string' && /^https?:\/\//i.test(url)) out.set(n, { n, url, title: typeof title === 'string' ? title : '' });
+    });
+  }
+  return out;
+}
+function gResolveDoc(md, sources) {
+  let text = String(md || '');
+  const map = new Map();
+  if (Array.isArray(sources)) for (const s of sources) if (s && typeof s.url === 'string') {
+    const n = typeof s.n === 'number' ? s.n : map.size + 1;
+    map.set(n, { n, url: s.url, title: s.title || '' });
+  }
+  let cites = 0;
+  text = text.replace(/\[cite:\s*([\d,\s]+)\]/gi, (m, nums) => {
+    const list = (String(nums).match(/\d+/g) || []).map(x => parseInt(x, 10));
+    if (!list.length) return '';
+    cites++;
+    return list.map(n => { const s = map.get(n); return s ? `[${n}](${s.url})` : `[${n}]`; }).join(' ');
+  });
+  text = text.replace(/\u200b/g, '').replace(/\r\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  if (map.size) {
+    const refs = [...map.values()].sort((a, b) => a.n - b.n)
+      .map(s => `${s.n}. [${(s.title || s.url).replace(/[\[\]]/g, '')}](${s.url})`).join('\n');
+    if (refs && !/(^|\n)##\s*参考来源/.test(text)) text += `\n\n## 参考来源\n\n${refs}`;
+  }
+  return { markdown: text, cites, sources: map.size };
+}
+/* 一条轮次：t[0]=[chatId,turnId]，t[2][0][0]=提问，t[3][0]=候选列表，t[3][3]=选中候选 ID，t[4]=[秒,纳秒]
+   候选：c[0]=id，c[1][0]=回答文本，c[37][0][0]=思考，c[30][0]=深度研究报告文档（[0]id [2]标题 [3]任务id [4]正文） */
+function gParseGeminiTurn(t) {
+  if (!Array.isArray(t)) return null;
+  const prompt = gNested(t, [2, 0, 0]);
+  const answers = t[3];
+  const candidates = Array.isArray(answers?.[0]) ? answers[0].filter(Array.isArray) : [];
+  const chosen = candidates.find(c => c[0] === answers?.[3]) || candidates[0] || null;
+  let text = '';
+  if (chosen) {
+    const a1 = gNested(chosen, [1, 0]);
+    if (typeof a1 === 'string') text = a1;
+    else if (Array.isArray(chosen[1])) text = gClean(chosen[1]).filter(x => !gIsId(x)).join('\n\n').trim();
+  }
+  let thought = '';
+  const rt = gNested(chosen, [37, 0, 0]);
+  if (typeof rt === 'string') thought = rt;
+  else if (Array.isArray(gNested(chosen, [37, 0]))) thought = gClean(gNested(chosen, [37, 0])).join('\n\n').trim();
+  let doc = null;
+  if (chosen) {
+    const d = gNested(chosen, [30, 0]);
+    if (Array.isArray(d) && d[3]) {
+      const content = (typeof d[4] === 'string' && d[4]) || (Array.isArray(d[17]) && typeof d[17][0] === 'string' ? d[17][0] : '');
+      const groups = gField(gNested(d, [17, 1]), 43) || gField(gNested(d, [5]), 43) || [];
+      const sources = [...gCiteMap(groups).values()];
+      const title = typeof d[2] === 'string' ? d[2] : '';
+      if (content || title || sources.length) doc = { id: typeof d[0] === 'string' ? d[0] : '', title, content, sources };
+    }
+  }
+  /* 普通回答的 [cite: N] 标记：引用组位于候选 rich content 块 [12] 的字段 43（JSPB 双形态） */
+  let cites = null;
+  if (chosen) {
+    const cg = gField(gNested(chosen, [12]), 43) || gField(chosen, 43);
+    if (Array.isArray(cg) && cg.length) { const m = gCiteMap(cg); if (m.size) cites = [...m.values()]; }
+  }
+  const tsPair = Array.isArray(t[4]) && t[4].length >= 2 && typeof t[4][0] === 'number' ? t[4] : null;
+  const block = {
+    userText: typeof prompt === 'string' ? prompt : '',
+    assistantText: doc && doc.content ? doc.content : text,
+    noticeText: text, thoughtsText: thought || null, tsPair,
+    drDocs: doc ? [doc] : [], cites
+  };
+  if (!block.userText && !block.assistantText && !block.thoughtsText) return null;
+  return block;
+}
 async function geminiFetchConversation(id) {
-  const ck = STORE_PREFIX + id;
+  const cid = String(id).replace(/^c_/, '');
+  const ck = 'cbe2:gv4:' + cid;
   try { const cached = sessionStorage.getItem(ck); if (cached) return JSON.parse(cached); } catch {}
-  const cid = id.replace(/^c_/, '');
-  const payload = await geminiCall(GEMINI.rpcContent, ['c_' + cid, 1000, null, 1, [1], [4], null, 1]);
-  if (!payload) throw new Error('Gemini 对话内容响应为空');
-  const blocks = geminiExtractBlocks(payload);
+  let cursor = null; const seenCur = new Set(), seenTurns = new Set();
+  const blocksNewestFirst = [], docs = [];
+  for (let page = 0; page < 50; page++) {
+    await checkPause();
+    /* 2026-12 实测 payload：[convKey, 条数, cursor, 1, [1], [4], null, 1]；1000 条通常一次取全 */
+    const key = 'c_' + cid;
+    const variants = cursor == null
+      ? [[key, 1000, null, 1, [1], [4], null, 1], [key, 1000, null, 1, null, null, null, 1]]
+      : [[key, 1000, cursor, 1, [1], [4], null, 1], [key, 1000, cursor, 1, null, null, null, 1]];
+    let payload;
+    try {
+      payload = await geminiCall(GEMINI.rpcContent, variants[0], variants);
+    } catch (e) {
+      if (page === 0) throw e; /* 首页失败 = 对话不可读 */
+      break;                    /* 翻页失败：保留已取内容，不整体报废 */
+    }
+    if (!payload) throw new Error('Gemini 对话内容响应为空');
+    const turns = gFindTurns(payload);
+    let parsed = 0;
+    for (const t of turns) {
+      const tid = gNested(t, [0, 1]);
+      if (typeof tid === 'string' && tid) { if (seenTurns.has(tid)) continue; seenTurns.add(tid); }
+      const b = gParseGeminiTurn(t);
+      if (b) { blocksNewestFirst.push(b); parsed++; for (const d of b.drDocs) docs.push(d); }
+    }
+    if (turns.length && !parsed) {
+      const fb = geminiExtractBlocks(payload);
+      for (const b of fb) { blocksNewestFirst.push(b); parsed++; }
+    }
+    const next = typeof payload[1] === 'string' && payload[1].length > 4 && !/^(c_|rc_|r_)/.test(payload[1]) ? payload[1] : null;
+    if (!next || seenCur.has(next) || !turns.length) break;
+    seenCur.add(next); cursor = next;
+    await sleep(150);
+  }
+  const blocks = blocksNewestFirst.reverse();
   if (!blocks.length) throw new Error('未解析出对话消息（Gemini 接口结构可能已变更）');
-  const out = { id: cid, blocks, truncated: !!payload[1] };
+  const uniqDocs = [], docSeen = new Set();
+  for (const d of docs) {
+    const k = (d.id || '') + '|' + (d.content || '').length + '|' + (d.title || '');
+    if (docSeen.has(k)) continue; docSeen.add(k); uniqDocs.push(d);
+  }
+  const out = { id: cid, blocks, turns: blocks, drDocs: uniqDocs, truncated: false };
   try { sessionStorage.setItem(ck, JSON.stringify(out)); } catch {}
   return out;
 }
 function geminiToConversation(detail, meta = {}) {
+  const docs = detail.drDocs || [];
+  const bestDoc = docs.slice().sort((a, b) => (b.content || '').length - (a.content || '').length)[0];
+  let title = meta.title || '';
+  if ((!title || /^(Gemini 对话|未命名对话|当前对话)$/.test(title)) && bestDoc?.title) title = bestDoc.title;
+  title = title || (bestDoc?.title || 'Gemini 对话');
   const messages = [];
   for (const b of detail.blocks || []) {
     const ts = b.tsPair ? tsToMs(b.tsPair[0]) : (meta.update_time || 0);
     if (b.userText) messages.push({ role: 'user', text: cleanText(b.userText), time: ts, model: '' });
     if (b.thoughtsText) messages.push({ role: 'thought', text: cleanText(b.thoughtsText), time: ts, model: '' });
-    if (b.assistantText) messages.push({ role: 'assistant', text: cleanText(b.assistantText), time: ts, model: 'Gemini' });
+    if (b.assistantText) {
+      let at = b.assistantText;
+      if (b.drDocs && b.drDocs.length) {
+        const d = b.drDocs.slice().sort((x, y) => (y.content || '').length - (x.content || '').length)[0];
+        if (d && d.content) at = gResolveDoc(d.content, d.sources).markdown;
+      } else if (b.cites && b.cites.length && /\[cite:\s*[\d,\s]+\]/i.test(at)) {
+        at = gResolveDoc(at, b.cites).markdown;
+      }
+      messages.push({ role: 'assistant', text: cleanText(at), time: ts, model: 'Gemini' });
+    }
   }
   return {
-    id: detail.id || meta.id, title: meta.title || 'Gemini 对话',
+    id: detail.id || meta.id, title,
     create_time: meta.create_time || 0, update_time: meta.update_time || 0,
-    model: 'Gemini', project: '', branchInferred: false, messages
+    model: 'Gemini', project: '', branchInferred: false, messages,
+    _drDocs: docs, _dr: !!docs.length || isDRTitle(title)
   };
 }
-const isDRTitle = s => /deep\s*research|深度研究/i.test(String(s || ''));
+/* 置顶 + 非置顶两个列表都分页拉全（2026-12 实测：首参为条数 13/200，次参为分页游标，三参为 [置顶桶, null, 1]） */
 async function geminiListConversations(dateFrom, dateTo) {
-  const byId = new Map(); let cursor = null;
-  const seenCursors = new Set();
-  for (let page = 0; page < 200; page++) {
-    await checkPause();
-    const payload = await geminiCall(GEMINI.rpcList, [13, cursor, [0, null, 1]]);
-    if (!payload) throw new Error('Gemini 会话列表响应为空，请刷新页面后重试');
-    const entries = Array.isArray(payload[2]) ? payload[2] : [];
-    for (const e of entries) {
-      if (!Array.isArray(e) || typeof e[0] !== 'string') continue;
-      const id = e[0].replace(/^c_/, '');
-      if (!/^[0-9a-f]{12,}$/i.test(id)) continue;
-      const title = String(e[1] || '未命名对话').trim();
-      const sec = Array.isArray(e[5]) && typeof e[5][0] === 'number' ? e[5][0] : 0;
-      const ts = sec ? tsToMs(sec) : 0;
-      if (dateFrom && ts && ts < dateFrom) continue;
-      if (dateTo && ts && ts > dateTo) continue;
-      byId.set(id, { id, title, create_time: ts, update_time: ts, _projectName: '', _dr: isDRTitle(title) });
+  const byId = new Map();
+  let lastErr = '';
+  const put = (e, pinned) => {
+    if (!Array.isArray(e) || typeof e[0] !== 'string') return;
+    const id = e[0].replace(/^c_/, '');
+    if (!/^[0-9a-f]{8,64}$/i.test(id)) return;
+    const title = String(e[1] || '未命名对话').trim();
+    const sec = Array.isArray(e[5]) && typeof e[5][0] === 'number' ? e[5][0] : 0;
+    const ts = sec ? tsToMs(sec) : 0;
+    if (dateFrom && ts && ts < dateFrom) return;
+    if (dateTo && ts && ts > dateTo) return;
+    const old = byId.get(id);
+    byId.set(id, { id, title, create_time: ts, update_time: ts, _projectName: '', _dr: isDRTitle(title), _pinned: !!(pinned || e[2]), _probed: !!(old && old._probed) });
+  };
+  for (const pinned of [1, 0]) {
+    let cursor = null; const seen = new Set();
+    for (let page = 1; page <= 300; page++) {
+      await checkPause();
+      const variants = cursor == null
+        ? [[13, null, [pinned, null, 1]], [200, null, [pinned, null, 1]], [0, null, 2]]
+        : [[200, cursor, [pinned, null, 1]], [13, cursor, [pinned, null, 1]]];
+      let payload;
+      try {
+        payload = await geminiCall(GEMINI.rpcList, variants[0], variants);
+      } catch (e) {
+        lastErr = e.message;
+        if (/HTTP 429/.test(e.message)) throw e;
+        break;
+      }
+      const entries = Array.isArray(payload?.[2]) ? payload[2] : [];
+      for (const e of entries) put(e, pinned);
+      setStatus(`扫描 Gemini 会话：${byId.size} 条（${pinned ? '置顶' : '全部'}第 ${page} 页）`, 'info');
+      const next = typeof payload?.[1] === 'string' && payload[1] ? payload[1] : null;
+      if (!next || seen.has(next) || !entries.length) break;
+      seen.add(next); cursor = next;
+      await sleep(160);
     }
-    setStatus(`扫描 Gemini 会话：${byId.size} 条（第 ${page + 1} 页）`, 'info');
-    const next = typeof payload[1] === 'string' && payload[1] ? payload[1] : null;
-    if (!next || seenCursors.has(next) || !entries.length) break;
-    seenCursors.add(next); cursor = next;
-    await sleep(300);
   }
+  if (!byId.size) {
+    const dom = geminiListFromDOM();
+    if (dom.length) {
+      state.geminiWarn = '会话列表 RPC 不可用，已用侧栏 DOM 兜底（可能不含全部历史对话）';
+      return dom;
+    }
+    throw new Error((lastErr || 'Gemini 会话列表响应为空') + '。请确认已登录、已展开左侧边栏后刷新页面重试');
+  }
+  if (lastErr && byId.size) state.geminiWarn = '部分 Gemini 列表请求未成功（' + lastErr.replace(/^Gemini 请求失败：/, '').slice(0, 90) + '），已列出可用对话';
+  return [...byId.values()].sort((a, b) => (Number(b._pinned) - Number(a._pinned)) || (b.update_time - a.update_time));
+}
+function geminiListFromDOM() {
+  const byId = new Map();
+  document.querySelectorAll('a[href]').forEach(a => {
+    const href = a.getAttribute('href') || '';
+    const m = href.match(/(?:^|\/)(?:app|gem\/[^/]+)\/([0-9a-f]{8,64})(?:[/?#]|$)/i);
+    if (!m) return;
+    const title = String(a.getAttribute('aria-label') || a.textContent || '').replace(/\s+/g, ' ').trim();
+    if (!title || title.length > 160) return;
+    const id = m[1];
+    if (!byId.has(id)) byId.set(id, { id, title, create_time: 0, update_time: 0, _projectName: '', _dr: isDRTitle(title), _domOnly: true });
+  });
   return [...byId.values()];
 }
+/* 逐个读取对话内容识别 Deep Research（candidate[30][0] 文档），并发 4 */
+async function probeDrFlags(onProgress, filterFn) {
+  const metas = [...state.metaCache.values()].filter(c => !c._probed && !c._dr && c.id && (!filterFn || filterFn(c)));
+  let done = 0, found = 0, cur = 0;
+  const worker = async () => {
+    while (cur < metas.length) {
+      const m = metas[cur++];
+      try {
+        const d = await geminiFetchConversation(m.id);
+        m._probed = true;
+        if (d.drDocs && d.drDocs.length) {
+          m._dr = true; found++;
+          const best = d.drDocs.slice().sort((a, b) => (b.content || '').length - (a.content || '').length)[0];
+          if (best && best.title && (!m.title || /^未命名对话$/.test(m.title))) m.title = best.title;
+        }
+      } catch (e) { m._probed = false; console.warn(TAG, 'DR 探测失败', m.id, e); }
+      done++;
+      if (onProgress && (done % 3 === 0 || done === metas.length)) onProgress(done, metas.length, found);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(4, metas.length) }, () => worker()));
+  return found;
+}
 async function geminiScanItems(dateFrom, dateTo) {
+  state.geminiWarn = '';
   const scope = $('gemScope') ? $('gemScope').value : 'all';
   if (scope === 'current') {
     const cid = currentChatId();
@@ -904,7 +1202,7 @@ async function geminiScanItems(dateFrom, dateTo) {
     const detail = await geminiFetchConversation(cid);
     const title = (state.metaCache.get(cid) || {}).title ||
       ((detail.blocks || []).find(b => b.userText)?.userText || '').split('\n')[0].slice(0, 80) || '当前对话';
-    return [{ id: cid, title, create_time: 0, update_time: 0, _projectName: '', _dr: isDRTitle(title) || isDRTitle(document.title) }];
+    return [{ id: cid, title, create_time: 0, update_time: 0, _projectName: '', _dr: !!(detail.drDocs && detail.drDocs.length) || isDRTitle(title) || isDRTitle(document.title) }];
   }
   return geminiListConversations(dateFrom, dateTo);
 }
@@ -998,19 +1296,38 @@ async function drExtractDOM() {
 }
 function drIsReportConv(conv) {
   if (!conv) return false;
+  if (conv._drDocs && conv._drDocs.length) return true;
   if (isDRTitle(conv.title)) return true;
   const ans = (conv.messages || []).filter(m => m.role === 'assistant').map(m => m.text || '');
   const longest = ans.sort((a, b) => b.length - a.length)[0] || '';
   return longest.length >= 2500 && (longest.match(/^#{1,3}\s+/gm) || []).length >= 2 && /\[\d+\]|https?:\/\//.test(longest);
 }
 function drFromConversation(conv) {
+  if (!conv) return null;
+  const srcUrl = `https://gemini.google.com/app/${conv.id}`;
+  const question = (conv.messages || []).find(m => m.role === 'user');
+  const thoughts = (conv.messages || []).filter(m => m.role === 'thought');
+  const docs = Array.isArray(conv._drDocs) ? conv._drDocs : [];
+  const doc = docs.slice().sort((a, b) => (b.content || '').length - (a.content || '').length)[0];
+  if (doc && (doc.content || '').trim()) {
+    const title = doc.title || conv.title || 'Gemini Deep Research 报告';
+    const resolved = gResolveDoc(doc.content, doc.sources);
+    let md = `---\ntitle: "${title.replace(/"/g, '\\"')}"\nsource: "${srcUrl}"\nexported_at: "${new Date().toISOString()}"\n---\n\n# ${title}\n\n`;
+    if (question) md += `## 研究问题\n\n${question.text}\n\n`;
+    if (thoughts.length) md += `## 研究思考过程\n\n${thoughts.map(t => t.text).join('\n\n---\n\n')}\n\n`;
+    md += `## 报告正文\n\n${resolved.markdown}\n`;
+    return {
+      title, markdown: md,
+      citations: resolved.cites || (resolved.markdown.match(/\[\d+\]\(https?:/g) || []).length,
+      sources: resolved.sources || new Set((resolved.markdown.match(/https?:\/\/[^\s)]+/g) || [])).size,
+      from: 'RPC'
+    };
+  }
   const ans = (conv.messages || []).filter(m => m.role === 'assistant');
   if (!ans.length) return null;
   const body = ans.map(m => m.text).sort((a, b) => b.length - a.length)[0].trim();
-  const question = (conv.messages || []).find(m => m.role === 'user');
-  const thoughts = (conv.messages || []).filter(m => m.role === 'thought');
   const title = conv.title || 'Gemini Deep Research 报告';
-  let md = `---\ntitle: "${title.replace(/"/g, '\\"')}"\nsource: "https://gemini.google.com/app/${conv.id}"\nexported_at: "${new Date().toISOString()}"\n---\n\n# ${title}\n\n`;
+  let md = `---\ntitle: "${title.replace(/"/g, '\\"')}"\nsource: "${srcUrl}"\nexported_at: "${new Date().toISOString()}"\n---\n\n# ${title}\n\n`;
   if (question) md += `## 研究问题\n\n${question.text}\n\n`;
   if (thoughts.length) md += `## 研究思考过程\n\n${thoughts.map(t => t.text).join('\n\n---\n\n')}\n\n`;
   md += `## 报告正文\n\n${body}\n`;
@@ -1040,24 +1357,31 @@ img{max-width:100%}.cbe-break{break-after:page;page-break-after:always}
   return true;
 }
 async function drCollectSelected() {
-  const list = state.conversations.filter(c => state.selected.has(c.id) && (c._dr || drIsReportConv(c)));
-  if (!list.length) throw new Error('没有选中的深度研究报告（可取消「仅深度研究报告」或勾选含研究报告的对话）');
+  const sel = state.conversations.filter(c => state.selected.has(c.id));
+  if (!sel.length) throw new Error('请先扫描并勾选要导出的对话');
+  const flagged = sel.filter(c => c._dr || drIsReportConv(c));
+  /* 若已识别出 DR 标记的对话就直接处理；否则逐个读取选中对话，自动识别其中的研究报告 */
+  const list = flagged.length ? flagged : sel;
   const out = new Array(list.length); let cursor = 0;
+  state.failures = [];
   const worker = async () => {
     while (cursor < list.length) {
       const i = cursor++, meta = list[i];
       try {
         const { conv } = await platformConversation(meta);
         const r = drFromConversation(conv);
-        if (!r) throw new Error('未找到报告正文');
+        if (!r) continue;
         out[i] = r;
-      } catch (e) { state.failures.push({ id: meta.id, title: meta.title, reason: e.message }); }
+        meta._dr = true;
+      } catch (e) {
+        if (flagged.length) state.failures.push({ id: meta.id, title: meta.title, reason: e.message });
+        else console.warn(TAG, 'DR 提取跳过', meta.id, e);
+      }
     }
   };
-  state.failures = [];
   await Promise.all(Array.from({ length: Math.min(4, list.length) }, () => worker()));
   const reports = out.filter(Boolean);
-  if (!reports.length) throw new Error('未能提取任何报告正文，请打开具体报告页面后重试');
+  if (!reports.length) throw new Error('未在所选对话中找到 Deep Research 报告正文（请确认该对话已生成报告，或打开报告页用「导出当前对话」重试）');
   return reports;
 }
 
@@ -1685,7 +2009,26 @@ async function doScan(auto = false) {
       syncScopeFromCache('all');
       const drN = state.selected.size && [...state.selected].filter(id => (state.metaCache.get(id) || {})._dr).length;
       state.scannedOnce = true;
-      setStatus(`${auto ? '已同步范围' : '扫描完成'}：${state.conversations.length} 条 Gemini 对话，已选 ${state.selected.size} 条${drN ? `（其中 ${drN} 条深度研究）` : ''}`, 'ok');
+      const warnText = state.geminiWarn ? ' · ' + state.geminiWarn : '';
+      setStatus(`${auto ? '已同步范围' : '扫描完成'}：${state.conversations.length} 条 Gemini 对话，已选 ${state.selected.size} 条${drN ? `（其中 ${drN} 条深度研究）` : ''}${warnText}`, state.geminiWarn ? 'warn' : 'ok');
+      /* 后台识别候选 DR 对话（置顶或标题疑似研究/报告），不阻塞界面 */
+      const cands = [...state.metaCache.values()].filter(c => !c._probed && !c._dr && (c._pinned || /研究|报告|调研|分析|research|report|study|review|brief|survey|论文|文献|白皮书/i.test(c.title || '')));
+      if (cands.length) {
+        const idSet = new Set(cands.map(c => c.id));
+        setTimeout(async () => {
+          try {
+            const found = await probeDrFlags((done, total, hit) => {
+              if (done % 5 === 0) setStatus(`后台识别深度研究报告：${done}/${total}，已发现 ${hit} 篇…`, 'info');
+            }, c => idSet.has(c.id));
+            if (found) {
+              if ($('drOnly') && $('drOnly').checked) syncScopeFromCache('all');
+              else { renderList(); updateSummary(); }
+              const n = [...state.metaCache.values()].filter(c => c._dr).length;
+              setStatus(`深度研究报告识别完成：共发现 ${n} 篇`, 'ok');
+            }
+          } catch (e) { console.warn(TAG, '后台 DR 识别失败', e); }
+        }, 600);
+      }
       return;
     }
     const projNameById = new Map(state.projects.map(p => [p.id, p.name]));
@@ -1912,34 +2255,27 @@ $('addCurrent').onclick = () => {
 /* ---------- Deep Research 报告操作（仅 Gemini） ---------- */
 async function drDetect(quiet = false) {
   if (PLATFORM !== 'gemini') return null;
-  let dom = null;
-  try { dom = await drExtractDOM(); } catch (e) { console.warn(TAG, '报告 DOM 提取失败', e); }
-  state.drReport = dom;
-  if (dom) {
-    $('drStatus').textContent = `已检测到报告「${dom.title}」：${dom.markdown.length} 字符，段落引用 ${dom.citations} 处、来源 ${dom.sources} 个（DOM 提取）`;
-    if (!quiet) setStatus('已检测到当前页 Deep Research 报告，可直接导出 MD / PDF', 'ok');
-    return dom;
-  }
   const cid = currentChatId();
-  let fromRpc = null;
+  let rep = null;
   if (cid) {
     try {
       const { conv } = await platformConversation({ id: cid, title: (state.metaCache.get(cid) || {}).title || '' });
-      if (!conv.title || conv.title === 'Gemini 对话') {
-        conv.title = ((conv.messages || []).find(m => m.role === 'user')?.text || '').split('\n')[0].slice(0, 80) || 'Gemini 对话';
-      }
-      if (drIsReportConv(conv)) fromRpc = drFromConversation(conv);
+      if (drIsReportConv(conv)) rep = drFromConversation(conv);
+      const cached = state.metaCache.get(cid);
+      if (cached && rep) cached._dr = true;
     } catch (e) { console.warn(TAG, '报告 RPC 检测失败', e); }
   }
-  state.drReport = fromRpc;
-  if (fromRpc) {
-    $('drStatus').textContent = `当前对话包含研究报告「${fromRpc.title}」：${fromRpc.markdown.length} 字符（对话数据提取）`;
-    if (!quiet) setStatus('已从当前对话提取到研究报告，可导出 MD / PDF', 'ok');
+  if (!rep) { try { rep = await drExtractDOM(); } catch (e) { console.warn(TAG, '报告 DOM 提取失败', e); } }
+  state.drReport = rep;
+  if (rep) {
+    const src = rep.from === 'DOM' ? 'DOM 提取' : '对话数据提取';
+    $('drStatus').textContent = `当前对话包含研究报告「${rep.title}」：${rep.markdown.length} 字符，引用 ${rep.citations} 处、来源 ${rep.sources} 个（${src}）`;
+    if (!quiet) setStatus('已检测到 Deep Research 报告，可直接导出 MD / PDF', 'ok');
   } else {
     $('drStatus').textContent = '未检测到当前页报告；请打开 Gemini 深度研究报告页面，或扫描会话后使用批量导出。';
     if (!quiet) setStatus('当前页未检测到 Deep Research 报告', 'warn');
   }
-  return fromRpc;
+  return rep;
 }
 $('drDetect').onclick = () => drDetect(false);
 $('drMd').onclick = async () => {
@@ -1981,7 +2317,16 @@ $('drBatchPdf').onclick = async () => {
   } catch (e) { setStatus('批量报告 PDF 导出失败：' + e.message, 'err'); }
 };
 $('gemScope').onchange = updateSummary;
-$('drOnly').onchange = () => syncScopeFromCache('all');
+$('drOnly').onchange = async () => {
+  if ($('drOnly').checked) {
+    setStatus('正在识别深度研究报告（逐个读取对话内容）…', 'info');
+    try {
+      const found = await probeDrFlags((done, total, hit) => setStatus(`正在识别深度研究报告：${done}/${total}，已发现 ${hit} 篇…`, 'info'));
+      setStatus(`深度研究报告识别完成：发现 ${found} 篇（含标题匹配）`, found ? 'ok' : 'warn');
+    } catch (e) { console.warn(TAG, 'DR 识别失败', e); }
+  }
+  syncScopeFromCache('all');
+};
 
 loadDone();
 loadPrefs();
@@ -2055,7 +2400,7 @@ document.addEventListener('keydown', e => {
 
 window.__CBE2__ = {
   PLATFORM, parseDetail, renderFormat, createZip, collectAttachments, extractContent, cleanText,
-  geminiDecode, geminiBuildBody, geminiExtractBlocks, geminiToConversation, geminiListConversations,
+  geminiDecode, geminiExtractBlocks, geminiToConversation, geminiFetchConversation, geminiListConversations, gResolveDoc,
   drExtractDOM, drFromConversation, drIsReportConv, drPrintReports, drDownloadMd,
   qualityCheck, buildIndexMd, markExported,
   getFailures: () => state.failures,
