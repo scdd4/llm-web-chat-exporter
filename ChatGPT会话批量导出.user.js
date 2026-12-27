@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         ChatGPT 会话批量导出（直连已登录会话）
 // @namespace    https://workbuddy.local/chatgpt-export
-// @version      2.3.0
-// @description  自动识别 ChatGPT / Gemini：按项目或逐条批量导出对话为 Markdown / HTML / JSON / TXT；Gemini 额外支持 Deep Research 报告导出为 MD 与 PDF。支持当前对话一键导出、内容预览、增量导出、目录索引、设置记忆与质量自检。v2.3.0 适配 2026-12 Gemini 新协议（实时请求构造、置顶+非置顶全量分页、对话分页、DR 文档与引用解析）。全程本地处理，零外部依赖。
+// @version      2.3.1
+// @description  自动识别 ChatGPT / Gemini：按项目或逐条批量导出对话为 Markdown / HTML / JSON / TXT；Gemini 额外支持 Deep Research 报告导出为 MD 与 PDF。支持当前对话一键导出、内容预览、增量导出、目录索引、设置记忆与质量自检。v2.3.1 修复 Gemini 扫描 HTTP 400（补齐 bl/f.sid 必需参数与请求头、优先回放页面自身请求）并修复 Deep Research 报告识别（2026-12 payload、JSPB 稀疏字段引用解析）。全程本地处理，零外部依赖。
 // @author       WorkBuddy
 // @match        https://chatgpt.com/*
 // @match        https://chat.openai.com/*
@@ -916,14 +916,24 @@ function geminiExtractBlocks(payload) {
 }
 /* ---------- Gemini 2026-12 协议解析（MaZiqc 列表 / hNvQHb 分页轮次 / DR 文档） ---------- */
 const gNested = (v, path) => { let x = v; for (const i of path) { if (x == null) return undefined; x = x[i]; } return x; };
-/* JSPB 稀疏字段：字段 N 位于索引 N，或收集在末位 dict 的 "N+1" 键下（与 gemini_webapi get_field 一致） */
+/* JSPB 字段读取（与 gemini_webapi get_field 一致）：字段 N 在位置索引 N，或收集在末位稀疏 dict 的 "N+1" 键下；
+   位置槽为 dict/空值时改查稀疏包；另兼容普通对象容器（键 "N"/"N+1"） */
 const gField = (arr, n) => {
-  if (!Array.isArray(arr)) return undefined;
-  if (arr[n] !== undefined) return arr[n];
-  const last = arr[arr.length - 1];
-  if (last && typeof last === 'object' && !Array.isArray(last)) {
-    const v = last[String(n + 1)];
-    if (v !== undefined) return v;
+  if (arr == null) return undefined;
+  const isDict = v => v && typeof v === 'object' && !Array.isArray(v);
+  const missing = v => v == null || (Array.isArray(v) && !v.length);
+  if (Array.isArray(arr)) {
+    if (!arr.length) return undefined;
+    let value = (n >= 0 && n < arr.length) ? arr[n] : undefined;
+    if (missing(value) || isDict(value)) {
+      const last = arr[arr.length - 1];
+      value = isDict(last) ? last[String(n + 1)] : undefined;
+    }
+    return missing(value) ? undefined : value;
+  }
+  if (typeof arr === 'object') {
+    const v = arr[String(n)] !== undefined ? arr[String(n)] : arr[String(n + 1)];
+    return missing(v) ? undefined : v;
   }
   return undefined;
 };
@@ -2400,7 +2410,8 @@ document.addEventListener('keydown', e => {
 
 window.__CBE2__ = {
   PLATFORM, parseDetail, renderFormat, createZip, collectAttachments, extractContent, cleanText,
-  geminiDecode, geminiExtractBlocks, geminiToConversation, geminiFetchConversation, geminiListConversations, gResolveDoc,
+  geminiDecode, geminiExtractBlocks, geminiToConversation, geminiFetchConversation, geminiListConversations, geminiCall, gResolveDoc,
+  gField, gFindTurns, gParseGeminiTurn, geminiBl, geminiFsid,
   drExtractDOM, drFromConversation, drIsReportConv, drPrintReports, drDownloadMd,
   qualityCheck, buildIndexMd, markExported,
   getFailures: () => state.failures,
