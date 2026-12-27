@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         ChatGPT 会话批量导出（直连已登录会话）
+// @name         大模型网页端对话导出
 // @namespace    https://workbuddy.local/chatgpt-export
-// @version      2.3.1
-// @description  自动识别 ChatGPT / Gemini：按项目或逐条批量导出对话为 Markdown / HTML / JSON / TXT；Gemini 额外支持 Deep Research 报告导出为 MD 与 PDF。支持当前对话一键导出、内容预览、增量导出、目录索引、设置记忆与质量自检。v2.3.1 修复 Gemini 扫描 HTTP 400（补齐 bl/f.sid 必需参数与请求头、优先回放页面自身请求）并修复 Deep Research 报告识别（2026-12 payload、JSPB 稀疏字段引用解析）。全程本地处理，零外部依赖。
+// @version      2.3.2
+// @description  大模型网页端对话导出：自动识别 ChatGPT / Gemini，按项目或逐条批量导出对话为 Markdown / HTML / JSON / TXT；Gemini 额外支持 Deep Research 报告导出为 MD 与 PDF。支持当前对话一键导出、内容预览、增量导出、目录索引、设置记忆与质量自检。全程本地处理，零外部依赖。
 // @author       WorkBuddy
 // @match        https://chatgpt.com/*
 // @match        https://chat.openai.com/*
@@ -18,7 +18,8 @@
 
 const PLATFORM = /gemini\.google\.com/i.test(location.hostname) ? 'gemini' : 'chatgpt';
 const PLATFORM_LABEL = PLATFORM === 'gemini' ? 'Gemini' : 'ChatGPT';
-const TAG = '[AI对话批量导出]';
+const TAG = '[大模型网页端对话导出]';
+const CBE_VERSION = '2.3.2';
 const FENCE = String.fromCharCode(96).repeat(3);
 const STORE_PREFIX = 'cbe2:detail:';
 const state = {
@@ -1497,6 +1498,8 @@ header button{cursor:pointer}
 #moreList{display:block;width:100%;margin-top:8px}
 #moreList[hidden]{display:none}
 .plat{background:#2563eb;color:#fff;border-radius:99px;padding:2px 10px;font-size:.78em;font-weight:700}
+.ver{background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.3);color:#d9f7ea;border-radius:99px;padding:1px 8px;font-size:.72em;font-weight:700;letter-spacing:.3px;white-space:nowrap}
+:host([data-dock="left"]) #fab .ver,:host([data-dock="right"]) #fab .ver{display:none}
 #drBox{display:flex;flex-direction:column;gap:8px;background:#10231e;border:1px solid #2f6b58;border-radius:9px;padding:10px 12px}
 #drBox .drt{color:#9af0cc;font-weight:700}
 #drStatus{font-size:.84em;color:#cbd7ea}
@@ -1525,9 +1528,9 @@ button.onFilter{background:#2563eb;border-color:#2563eb;color:#fff}
 #prevHead b{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #prevBody{flex:1;overflow:auto;margin:0;padding:18px 22px;white-space:pre-wrap;word-break:break-word;font:14px/1.7 ui-monospace,Consolas,"Microsoft YaHei",monospace;color:#e6edf8;background:#101620}
 </style>
-<button id="fab" title="AI 对话批量导出（Alt+Shift+E）" aria-label="打开 AI 对话批量导出面板"><span aria-hidden="true">⇩</span><span>批量导出</span></button>
+<button id="fab" title="大模型网页端对话导出 v${CBE_VERSION}（Alt+Shift+E）" aria-label="打开大模型网页端对话导出面板 v${CBE_VERSION}"><span aria-hidden="true">⇩</span><span>大模型网页端对话导出</span><span class="ver">v${CBE_VERSION}</span></button>
 <div id="panel" hidden role="dialog" aria-modal="false" aria-labelledby="panelTitle">
-  <header id="panelHead"><b id="panelTitle">AI 对话与报告批量导出</b><span class="plat" id="platBadge"></span><span class="sp"></span><button class="sm primary" id="quickCur" title="无需扫描，直接导出当前打开的对话">⚡ 导出当前对话</button><span class="hint">本地直连 · 不上传</span><button class="sm ghost" id="dockBtn" title="切换悬浮位置" aria-label="切换悬浮位置">⇤ 左侧</button><button class="sm ghost" id="fontBtn" title="切换字号" aria-label="切换字号">A+</button><button class="sm ghost" id="close" title="关闭面板（Esc）" aria-label="关闭面板">✕</button></header>
+  <header id="panelHead"><b id="panelTitle">大模型网页端对话导出</b><span class="ver">v${CBE_VERSION}</span><span class="plat" id="platBadge"></span><span class="sp"></span><button class="sm primary" id="quickCur" title="无需扫描，直接导出当前打开的对话">⚡ 导出当前对话</button><span class="hint">本地直连 · 不上传</span><button class="sm ghost" id="dockBtn" title="切换悬浮位置" aria-label="切换悬浮位置">⇤ 左侧</button><button class="sm ghost" id="fontBtn" title="切换字号" aria-label="切换字号">A+</button><button class="sm ghost" id="close" title="关闭面板（Esc）" aria-label="关闭面板">✕</button></header>
   <div id="cfg">
     <div id="chatgptOnly">
       <div class="row"><span class="lbl">范围</span>
@@ -1635,7 +1638,7 @@ function toast(msg, ms = 3600) {
 function showHintOnce() {
   if (storeGet('cbe2:hint')) return;
   storeSet('cbe2:hint', '1');
-  toast('入口：页面顶部正中绿色「⇩ 批量导出」按钮；Alt+Shift+E 可快速开关面板', 5000);
+  toast('入口：页面顶部正中绿色「⇩ 大模型网页端对话导出」按钮；Alt+Shift+E 可快速开关面板', 5000);
 }
 const setProgress = (p, text = '') => {
   const on = p >= 0;
@@ -1700,7 +1703,7 @@ function renderProjectOptions() {
 }
 function updateScopeUI() {
   $('platBadge').textContent = PLATFORM_LABEL;
-  $('fab').title = PLATFORM_LABEL + ' 对话与报告批量导出';
+  $('fab').title = '大模型网页端对话导出 v' + CBE_VERSION + '（' + PLATFORM_LABEL + ' · Alt+Shift+E）';
   $('convHint').textContent = PLATFORM === 'gemini' ? '粘贴 gemini.google.com/app/… 链接或对话 ID' : '粘贴 chatgpt.com/c/… 链接或对话 ID';
   $('convUrl').placeholder = PLATFORM === 'gemini' ? 'https://gemini.google.com/app/对话ID' : 'https://chatgpt.com/c/对话ID';
   $('drOnlyLabel').hidden = PLATFORM !== 'gemini';
