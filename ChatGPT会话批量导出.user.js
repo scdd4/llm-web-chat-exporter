@@ -1,9 +1,9 @@
 // ==UserScript==
 // @name         大模型网页端对话导出
 // @namespace    https://workbuddy.local/chatgpt-export
-// @version      2.4.1
+// @version      2.4.2
 // @description  大模型网页端对话导出：自动识别 ChatGPT / Gemini，按项目或逐条批量导出对话为 Markdown / HTML / JSON / TXT，并导出模型输出文件（生成图片、PPT/PDF/文档、音视频）与附件；Gemini 额外支持 Deep Research 报告导出为 MD 与 PDF。支持当前对话一键导出、内容预览、增量导出、目录索引、设置记忆与质量自检。左下角显示版本号与检查更新入口。全程本地处理，零外部依赖。
-// @author       WorkBuddy
+// @author       Sine
 // @match        https://chatgpt.com/*
 // @match        https://chat.openai.com/*
 // @match        https://gemini.google.com/*
@@ -19,7 +19,7 @@
 const PLATFORM = /gemini\.google\.com/i.test(location.hostname) ? 'gemini' : 'chatgpt';
 const PLATFORM_LABEL = PLATFORM === 'gemini' ? 'Gemini' : 'ChatGPT';
 const TAG = '[大模型网页端对话导出]';
-const CBE_VERSION = '2.4.1';
+const CBE_VERSION = '2.4.2';
 const UPDATE_URL = 'https://sine.yn.cn/userscript/cbe.user.js';
 const FENCE = String.fromCharCode(96).repeat(3);
 const STORE_PREFIX = 'cbe2:detail:';
