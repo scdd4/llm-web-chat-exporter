@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         大模型网页端对话导出
 // @namespace    https://workbuddy.local/chatgpt-export
-// @version      2.4.5
-// @description  大模型网页端对话导出：自动识别 ChatGPT / Gemini，顶部可切换「导出对话」与「导出模型生成的文件」双主模式；支持按项目或逐条批量导出对话为 Markdown / HTML / JSON / TXT，或只打包生成图片、PPT/PDF/文档、音视频、纯净 Deep Research 报告与附件并生成文件清单。DR 报告仅导出报告正文与来源，不含提问与方案；优先从报告页面提取以规避占位链接。支持当前对话一键导出、内容预览、增量导出、设置记忆与质量自检，面板右下角显示版本号与检查更新入口。全程本地处理，零外部依赖。
+// @version      2.4.6
+// @description  大模型网页端对话导出：自动识别 ChatGPT / Gemini，顶部可切换「导出对话」与「导出模型生成的文件」双主模式；支持按项目或逐条批量导出对话为 Markdown / HTML / JSON / TXT，或只打包生成图片、PPT/PDF/文档、音视频、纯净 Deep Research 报告与附件并生成文件清单。DR 报告仅导出报告正文与来源，不含提问与方案；优先从报告页面提取以规避占位链接。支持当前对话一键导出、内容预览、增量导出、设置记忆与质量自检，自动更新由脚本管理器处理。全程本地处理，零外部依赖。
 // @author       Sine
 // @match        https://chatgpt.com/*
 // @match        https://chat.openai.com/*
@@ -19,7 +19,7 @@
 const PLATFORM = /gemini\.google\.com/i.test(location.hostname) ? 'gemini' : 'chatgpt';
 const PLATFORM_LABEL = PLATFORM === 'gemini' ? 'Gemini' : 'ChatGPT';
 const TAG = '[大模型网页端对话导出]';
-const CBE_VERSION = '2.4.5';
+const CBE_VERSION = '2.4.6';
 const UPDATE_URL = 'https://sine.yn.cn/userscript/cbe.user.js';
 const FENCE = String.fromCharCode(96).repeat(3);
 const STORE_PREFIX = 'cbe2:detail:';
@@ -1925,13 +1925,6 @@ header button{cursor:pointer}
 #moreList{display:block;width:100%;margin-top:8px}
 #moreList[hidden]{display:none}
 .plat{background:#2563eb;color:#fff;border-radius:99px;padding:2px 10px;font-size:.78em;font-weight:700}
-/* 面板右下角版本与检查更新：与状态行同排，低存在感 */
-#footMeta{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-#footBadge{display:inline-flex;align-items:center;gap:6px;flex:0 0 auto;margin-left:auto;color:#a9b6cc;font-size:.76em;white-space:nowrap}
-#footBadge .fv{font-weight:700;color:#9af0cc}
-#footBadge button{border:1px solid #3b475c;background:transparent;color:#b9d0ff;padding:2px 8px;font-size:1em;min-height:22px;border-radius:6px;white-space:nowrap}
-#footBadge button:hover:not(:disabled){border-color:#6ca0ff;background:rgba(79,140,255,.16);color:#fff}
-#footBadge button:disabled{opacity:.55;cursor:wait}
 #drBox{display:flex;flex-direction:column;gap:8px;background:#10231e;border:1px solid #2f6b58;border-radius:9px;padding:10px 12px}
 #drBox .drt{color:#9af0cc;font-weight:700}
 #drStatus{font-size:.84em;color:#cbd7ea}
@@ -1960,7 +1953,7 @@ button.onFilter{background:#2563eb;border-color:#2563eb;color:#fff}
 #prevHead b{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #prevBody{flex:1;overflow:auto;margin:0;padding:18px 22px;white-space:pre-wrap;word-break:break-word;font:14px/1.7 ui-monospace,Consolas,"Microsoft YaHei",monospace;color:#e6edf8;background:#101620}
 </style>
-<button id="fab" title="大模型网页端对话导出 v${CBE_VERSION}（Alt+Shift+E）" aria-label="打开大模型网页端对话导出面板 v${CBE_VERSION}"><span aria-hidden="true">⇩</span><span>导出</span></button>
+<button id="fab" title="大模型网页端对话导出（Alt+Shift+E）" aria-label="打开大模型网页端对话导出面板"><span aria-hidden="true">⇩</span><span>导出</span></button>
 <div id="panel" hidden role="dialog" aria-modal="false" aria-labelledby="panelTitle">
   <header id="panelHead"><b id="panelTitle">大模型网页端对话导出</b><span class="plat" id="platBadge"></span><span class="sp"></span><button class="sm primary" id="quickCur" title="无需扫描，直接导出当前打开的对话">⚡ 导出当前对话</button><span class="hint">本地直连 · 不上传</span><button class="sm ghost" id="dockBtn" title="切换悬浮位置" aria-label="切换悬浮位置">⇤ 左侧</button><button class="sm ghost" id="fontBtn" title="切换字号" aria-label="切换字号">A+</button><button class="sm ghost" id="close" title="关闭面板（Esc）" aria-label="关闭面板">✕</button></header>
   <div id="mainMode" role="tablist" aria-label="导出主模式">
@@ -2051,7 +2044,7 @@ button.onFilter{background:#2563eb;border-color:#2563eb;color:#fff}
     <div id="confirmBar" role="alert"><span id="confirmText"></span><span style="flex:1"></span><button class="sm ghost" id="confirmNo">返回调整</button><button class="sm primary" id="confirmYes">确认导出</button></div>
     <div id="progRow"><span id="progText"></span><div id="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div></div>
     <div id="failBox"><div class="fh"><b>部分对话导出失败</b><span id="failSummary"></span><span style="flex:1"></span><button class="sm" id="retryFail">仅重试失败项</button><button class="sm ghost" id="failClose">收起</button></div><div id="failList"></div></div>
-    <div class="row" id="footMeta"><div id="status" role="status" aria-live="polite" aria-atomic="true">已识别当前站点，点击「扫描会话」加载对话列表。</div><span id="footBadge" title="大模型网页端对话导出 v${CBE_VERSION}"><span class="fv">v${CBE_VERSION}</span><button id="checkUpdate" title="从更新地址检查是否有新版本" aria-label="检查脚本更新">检查更新</button></span></div>
+    <div class="row" id="footMeta"><div id="status" role="status" aria-live="polite" aria-atomic="true">已识别当前站点，点击「扫描会话」加载对话列表。</div></div>
   </div>
 </div>
 <div id="preview" hidden role="dialog" aria-modal="true" aria-labelledby="prevTitle">
@@ -2149,7 +2142,7 @@ function renderProjectOptions() {
 }
 function updateScopeUI() {
   $('platBadge').textContent = PLATFORM_LABEL;
-  $('fab').title = '大模型网页端对话导出 v' + CBE_VERSION + '（' + PLATFORM_LABEL + ' · Alt+Shift+E）';
+  $('fab').title = '大模型网页端对话导出（' + PLATFORM_LABEL + ' · Alt+Shift+E）';
   $('convHint').textContent = PLATFORM === 'gemini' ? '粘贴 gemini.google.com/app/… 链接或对话 ID' : '粘贴 chatgpt.com/c/… 链接或对话 ID';
   $('convUrl').placeholder = PLATFORM === 'gemini' ? 'https://gemini.google.com/app/对话ID' : 'https://chatgpt.com/c/对话ID';
   $('drOnlyLabel').hidden = PLATFORM !== 'gemini';
@@ -2252,7 +2245,7 @@ function closePanel() {
 }
 $('fab').onclick = () => { $('panel').hidden ? openPanel() : closePanel(); };
 $('close').onclick = closePanel;
-/* 小角落「检查更新」：先读更新地址 @version 比对，受 CSP/CORS 限制时退回打开脚本页由暴力猴处理 */
+/* 更新比对逻辑保留供调试调用；界面不再显示版本号与「检查更新」按钮，由暴力猴负责自动更新 */
 function cmpSemver(a, b) {
   const pa = (String(a || '').match(/\d+(?:\.\d+)*/) || ['0'])[0].split('.').map(Number);
   const pb = (String(b || '').match(/\d+(?:\.\d+)*/) || ['0'])[0].split('.').map(Number);
@@ -2263,11 +2256,6 @@ function cmpSemver(a, b) {
   return 0;
 }
 async function checkScriptUpdate() {
-  const btn = $('checkUpdate');
-  if (!btn || btn.disabled) return;
-  btn.disabled = true;
-  const old = btn.textContent;
-  btn.textContent = '检查中…';
   const openUpdate = () => { try { window.open(UPDATE_URL, '_blank', 'noopener'); } catch {} };
   try {
     const r = await (GEMINI.origFetch || fetch)(UPDATE_URL, { cache: 'no-store', credentials: 'omit' });
@@ -2275,7 +2263,6 @@ async function checkScriptUpdate() {
     const m = (await r.text()).match(/^\s*\/\/\s*@version\s+(\S+)/m);
     if (!m) throw new Error('未找到版本号');
     const remote = m[1].trim();
-    $('footBadge').title = `大模型网页端对话导出 v${CBE_VERSION}（线上 v${remote}）`;
     if (cmpSemver(remote, CBE_VERSION) > 0) {
       toast(`发现新版本 v${remote}（当前 v${CBE_VERSION}），已打开更新地址，请在暴力猴中确认安装`, 6000);
       openUpdate();
@@ -2283,12 +2270,8 @@ async function checkScriptUpdate() {
   } catch {
     toast('无法直接读取更新地址，已打开脚本页面，请在暴力猴中检查更新', 5000);
     openUpdate();
-  } finally {
-    btn.disabled = false;
-    btn.textContent = old;
   }
 }
-$('checkUpdate').onclick = checkScriptUpdate;
 $('fontBtn').onclick = () => {
   state.fontStep = (state.fontStep + 1) % FONT_SIZES.length;
   host.style.setProperty('--fs', FONT_SIZES[state.fontStep] + 'px');
