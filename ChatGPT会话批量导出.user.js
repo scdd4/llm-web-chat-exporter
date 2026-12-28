@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         大模型网页端对话导出
 // @namespace    https://workbuddy.local/chatgpt-export
-// @version      2.4.3
-// @description  大模型网页端对话导出：自动识别 ChatGPT / Gemini，按项目或逐条批量导出对话为 Markdown / HTML / JSON / TXT，并导出模型输出文件（生成图片、PPT/PDF/文档、音视频）与附件；Gemini 额外支持 Deep Research 报告导出为 MD 与 PDF。支持当前对话一键导出、内容预览、增量导出、目录索引、设置记忆与质量自检。面板右下角显示版本号与检查更新入口。全程本地处理，零外部依赖。
+// @version      2.4.4
+// @description  大模型网页端对话导出：自动识别 ChatGPT / Gemini，顶部可切换「导出对话」与「导出模型生成的文件」双主模式；支持按项目或逐条批量导出对话为 Markdown / HTML / JSON / TXT，或只打包生成图片、PPT/PDF/文档、音视频、Deep Research 报告与附件并生成文件清单。支持当前对话一键导出、内容预览、增量导出、设置记忆与质量自检，面板右下角显示版本号与检查更新入口。全程本地处理，零外部依赖。
 // @author       Sine
 // @match        https://chatgpt.com/*
 // @match        https://chat.openai.com/*
@@ -19,7 +19,7 @@
 const PLATFORM = /gemini\.google\.com/i.test(location.hostname) ? 'gemini' : 'chatgpt';
 const PLATFORM_LABEL = PLATFORM === 'gemini' ? 'Gemini' : 'ChatGPT';
 const TAG = '[大模型网页端对话导出]';
-const CBE_VERSION = '2.4.3';
+const CBE_VERSION = '2.4.4';
 const UPDATE_URL = 'https://sine.yn.cn/userscript/cbe.user.js';
 const FENCE = String.fromCharCode(96).repeat(3);
 const STORE_PREFIX = 'cbe2:detail:';
@@ -35,7 +35,7 @@ const state = {
   fontStep: 0, listLimit: 100, sortBy: 'updated_desc',
   startTime: 0, lastRun: null, retryIds: null, drag: null, dock: 'left',
   drReport: null, onlyUndone: false, doneIds: new Set(), scannedOnce: false, previewId: null,
-  genFileCount: 0, fileWarnings: []
+  genFileCount: 0, fileWarnings: [], mainMode: 'conversation', fileModeGen: true, fileModeAtt: false
 };
 const FONT_SIZES = [15, 17, 19];
 
@@ -1656,6 +1656,11 @@ button.sm{padding:5px 11px;font-size:.84em}button.ghost{background:transparent}
 input,select{font:inherit;font-size:.92em;background:#0f141d;color:#f2f5fa;border:1px solid #46536b;border-radius:8px;padding:8px 11px;outline:none}
 input:focus,select:focus{border-color:#6ca0ff}
 input[type=checkbox]{width:16px;height:16px;accent-color:#4f8cff;cursor:pointer}label{display:inline-flex;align-items:center;gap:6px;cursor:pointer;user-select:none}
+#mainMode{padding:10px 18px;background:#131925;border-bottom:1px solid #3b475c;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#mainMode .tabs button{padding:7px 15px}
+#mainMode .tabs button.on{background:#16b88d;border-color:#16b88d;color:#fff}
+#mainMode .hint{margin-left:auto;font-size:.8em}
+#fmtRow[hidden],#fileOnlyRow[hidden]{display:none}
 #cfg{padding:14px 18px;border-bottom:1px solid #3b475c;display:flex;flex-direction:column;gap:11px;background:#19202c}
 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .row .lbl{color:#a9b6cc;font-size:.86em;min-width:52px}
@@ -1761,6 +1766,13 @@ button.onFilter{background:#2563eb;border-color:#2563eb;color:#fff}
 <button id="fab" title="大模型网页端对话导出 v${CBE_VERSION}（Alt+Shift+E）" aria-label="打开大模型网页端对话导出面板 v${CBE_VERSION}"><span aria-hidden="true">⇩</span><span>导出</span></button>
 <div id="panel" hidden role="dialog" aria-modal="false" aria-labelledby="panelTitle">
   <header id="panelHead"><b id="panelTitle">大模型网页端对话导出</b><span class="plat" id="platBadge"></span><span class="sp"></span><button class="sm primary" id="quickCur" title="无需扫描，直接导出当前打开的对话">⚡ 导出当前对话</button><span class="hint">本地直连 · 不上传</span><button class="sm ghost" id="dockBtn" title="切换悬浮位置" aria-label="切换悬浮位置">⇤ 左侧</button><button class="sm ghost" id="fontBtn" title="切换字号" aria-label="切换字号">A+</button><button class="sm ghost" id="close" title="关闭面板（Esc）" aria-label="关闭面板">✕</button></header>
+  <div id="mainMode" role="tablist" aria-label="导出主模式">
+    <div class="tabs">
+      <button data-main="conversation" class="on" role="tab" aria-selected="true">💬 导出对话</button>
+      <button data-main="files" role="tab" aria-selected="false">📁 导出模型生成的文件</button>
+    </div>
+    <span class="hint" id="modeHint">导出完整对话内容，可附带模型生成文件</span>
+  </div>
   <div id="cfg">
     <div id="chatgptOnly">
       <div class="row"><span class="lbl">范围</span>
@@ -1810,7 +1822,7 @@ button.onFilter{background:#2563eb;border-color:#2563eb;color:#fff}
   </div>
   <div id="list"></div>
   <div id="foot">
-    <div class="row">
+    <div class="row" id="fmtRow">
       <span class="lbl">格式</span>
       <label><input type="checkbox" class="fmt" value="md" checked> Markdown</label>
       <label><input type="checkbox" class="fmt" value="html"> HTML</label>
@@ -1820,6 +1832,12 @@ button.onFilter{background:#2563eb;border-color:#2563eb;color:#fff}
       <label><input type="checkbox" id="frontmatter" checked> YAML 头</label>
       <label id="attLabel"><input type="checkbox" id="attachments" checked> 附件</label>
       <label id="genLabel" title="导出模型生成的图片、PPT/PDF/文档、音视频等输出文件"><input type="checkbox" id="genFiles" checked> 模型输出文件</label>
+    </div>
+    <div class="row" id="fileOnlyRow" hidden>
+      <span class="lbl">内容</span>
+      <label><input type="checkbox" id="fileModeGen" checked> 模型生成文件（图片 / PPT / PDF / 音视频 / DR 报告）</label>
+      <label><input type="checkbox" id="fileModeAtt"> 同时包含上传附件</label>
+      <span class="hint">只打包文件与文件清单，不导出对话正文</span>
     </div>
     <div class="row">
       <span class="lbl">打包</span>
@@ -1869,7 +1887,7 @@ function toast(msg, ms = 3600) {
 function showHintOnce() {
   if (storeGet('cbe2:hint')) return;
   storeSet('cbe2:hint', '1');
-  toast('入口：页面顶部正中绿色「⇩ 导出」按钮；Alt+Shift+E 可快速开关面板，面板右下角可查看版本与检查更新', 5000);
+  toast('入口：顶部绿色「⇩ 导出」按钮；面板顶部可切换「导出对话」或「导出模型生成的文件」，Alt+Shift+E 快速开关', 5000);
 }
 const setProgress = (p, text = '') => {
   const on = p >= 0;
@@ -1958,16 +1976,22 @@ function updateSummary() {
   const n = (PLATFORM === 'chatgpt' && state.scopeMode === 'project')
     ? state.conversations.filter(c => state.selected.has(c.id) && inChosen(c, chosenProjects())).length
     : state.selected.size;
+  const isFiles = state.mainMode === 'files';
   const fmts = [...root.querySelectorAll('.fmt:checked')].map(e => e.value.toUpperCase()).join('/') || '未选格式';
   const conc = $('concurrency').value || '4';
   const scope = PLATFORM === 'gemini'
     ? ($('gemScope').value === 'current' ? '当前对话' : '全部对话') + ($('drOnly').checked ? ' · 仅DR报告' : '')
     : { project: '按项目', conversation: '按对话', all: '全部' }[state.scopeMode];
-  const extras = [
-    $('attachments').checked ? '含附件' : '',
-    $('genFiles').checked ? '含模型输出文件' : ''
-  ].filter(Boolean).join(' · ');
-  setHTML($('summary'), `将导出 <b>${n}</b> 条对话 · ${esc(scope)} · ${esc(fmts)} · ${conc} 并发${extras ? ' · ' + esc(extras) : ''}`);
+  if (isFiles) {
+    const what = [$('fileModeGen').checked ? '生成文件' : '', $('fileModeAtt').checked ? '上传附件' : ''].filter(Boolean).join(' + ') || '未选内容';
+    setHTML($('summary'), `将导出 <b>${n}</b> 条对话中的 ${esc(what)} · ${esc(scope)} · ${conc} 并发 · 附文件清单`);
+  } else {
+    const extras = [
+      $('attachments').checked ? '含附件' : '',
+      $('genFiles').checked ? '含模型输出文件' : ''
+    ].filter(Boolean).join(' · ');
+    setHTML($('summary'), `将导出 <b>${n}</b> 条对话 · ${esc(scope)} · ${esc(fmts)} · ${conc} 并发${extras ? ' · ' + esc(extras) : ''}`);
+  }
   return n;
 }
 function updateListProjOptions() {
@@ -2100,6 +2124,7 @@ function savePrefs() {
     pack: $('pack').value, concurrency: $('concurrency').value,
     frontmatter: $('frontmatter').checked, attachments: $('attachments').checked,
     genFiles: $('genFiles').checked,
+    mainMode: state.mainMode, fileModeGen: state.fileModeGen, fileModeAtt: state.fileModeAtt,
     sortBy: $('sortBy').value, fontStep: state.fontStep, dock: state.dock
   }));
 }
@@ -2112,6 +2137,8 @@ function loadPrefs() {
   if (typeof p.frontmatter === 'boolean') $('frontmatter').checked = p.frontmatter;
   if (typeof p.attachments === 'boolean') $('attachments').checked = p.attachments;
   if (typeof p.genFiles === 'boolean') $('genFiles').checked = p.genFiles;
+  if (typeof p.fileModeGen === 'boolean') { state.fileModeGen = p.fileModeGen; $('fileModeGen').checked = p.fileModeGen; }
+  if (typeof p.fileModeAtt === 'boolean') { state.fileModeAtt = p.fileModeAtt; $('fileModeAtt').checked = p.fileModeAtt; }
   if (p.sortBy) { $('sortBy').value = p.sortBy; state.sortBy = p.sortBy; }
   if (Number.isInteger(p.fontStep)) {
     state.fontStep = ((p.fontStep % FONT_SIZES.length) + FONT_SIZES.length) % FONT_SIZES.length;
@@ -2122,9 +2149,28 @@ function loadPrefs() {
   const migrated = storeGet('cbe2:dockv2') === '1';
   applyDock(migrated ? (p.dock || storeGet('cbe2:dock') || 'toolbar') : 'toolbar');
   storeSet('cbe2:dockv2', '1');
-  root.querySelectorAll('.fmt,#pack,#concurrency,#frontmatter,#attachments,#genFiles,#sortBy')
+  root.querySelectorAll('.fmt,#pack,#concurrency,#frontmatter,#attachments,#genFiles,#fileModeGen,#fileModeAtt,#sortBy')
     .forEach(el => el.addEventListener('change', savePrefs));
+  setMainMode(p.mainMode === 'files' ? 'files' : 'conversation');
 }
+function setMainMode(mode) {
+  state.mainMode = mode === 'files' ? 'files' : 'conversation';
+  const isFiles = state.mainMode === 'files';
+  root.querySelectorAll('#mainMode [data-main]').forEach(b => {
+    const on = b.dataset.main === state.mainMode;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-selected', String(on));
+  });
+  $('fmtRow').hidden = isFiles;
+  $('fileOnlyRow').hidden = !isFiles;
+  $('start').textContent = isFiles ? '导出模型文件' : '开始导出';
+  $('modeHint').textContent = isFiles ? '仅打包所选对话中的生成文件与文件清单' : '导出完整对话内容，可附带模型生成文件';
+  updateSummary();
+  savePrefs();
+}
+root.querySelectorAll('#mainMode [data-main]').forEach(b => b.onclick = () => setMainMode(b.dataset.main));
+$('fileModeGen').onchange = () => { state.fileModeGen = $('fileModeGen').checked; updateSummary(); };
+$('fileModeAtt').onchange = () => { state.fileModeAtt = $('fileModeAtt').checked; updateSummary(); };
 $('dockBtn').onclick = () => {
   const i = DOCKS.findIndex(x => x.id === state.dock);
   const next = DOCKS[(i + 1) % DOCKS.length];
@@ -2449,8 +2495,10 @@ async function doScan(auto = false) {
 async function doExport({ retry = false, confirmed = false, ids = null } = {}) {
   if (state.running) return;
   clearTimeout(state.autoScanTimer);
-  const fmts = [...root.querySelectorAll('.fmt:checked')].map(e => e.value);
-  if (!fmts.length) { setStatus('请至少选择一种导出格式', 'err'); return; }
+  const isFiles = state.mainMode === 'files';
+  const fmts = isFiles ? [] : [...root.querySelectorAll('.fmt:checked')].map(e => e.value);
+  if (!isFiles && !fmts.length) { setStatus('请至少选择一种导出格式', 'err'); return; }
+  if (isFiles && !$('fileModeGen').checked && !$('fileModeAtt').checked) { setStatus('请至少勾选「模型生成文件」或「上传附件」', 'err'); return; }
   let list;
   if (retry) {
     list = (state.retryIds || []).map(id => state.metaCache.get(id)).filter(Boolean);
@@ -2474,7 +2522,9 @@ async function doExport({ retry = false, confirmed = false, ids = null } = {}) {
     if (!list.length) { setStatus('没有选中的对话（当前项目范围内无已勾选对话）', 'err'); return; }
     // 批量确认门槛（Nielsen #5 错误预防）：大批量时明确条数与影响范围
     if (!confirmed && list.length > 50) {
-      $('confirmText').textContent = `将导出 ${list.length} 条对话（${fmts.map(x => x.toUpperCase()).join('/')} · ${$('concurrency').value} 并发）`;
+      $('confirmText').textContent = isFiles
+        ? `将导出 ${list.length} 条对话中的模型文件（${$('concurrency').value} 并发）`
+        : `将导出 ${list.length} 条对话（${fmts.map(x => x.toUpperCase()).join('/')} · ${$('concurrency').value} 并发）`;
       $('confirmBar').classList.add('show');
       setStatus('请确认导出范围后再开始', 'warn');
       return;
@@ -2484,7 +2534,8 @@ async function doExport({ retry = false, confirmed = false, ids = null } = {}) {
   $('confirmText').textContent = '';
   $('failBox').classList.remove('show');
   const opt = { frontmatter: $('frontmatter').checked, meta: true,
-    attachments: $('attachments').checked, genFiles: $('genFiles').checked };
+    attachments: isFiles ? $('fileModeAtt').checked : $('attachments').checked,
+    genFiles: isFiles ? $('fileModeGen').checked : $('genFiles').checked };
   const pack = $('pack').value;
   const concurrency = Math.max(1, Math.min(8, parseInt($('concurrency').value, 10) || 4));
   state.lastRun = { list, opt, pack, fmts };
@@ -2511,18 +2562,20 @@ async function doExport({ retry = false, confirmed = false, ids = null } = {}) {
           const attPrefix = pack === 'files' ? 'attachments/' : `attachments/${base}/`;
           const genRefPrefix = pack === 'files' ? 'generated/' : `generated/${base}/`;
           const { conv, attEntries, genEntries } = await platformConversation(meta, attPrefix, concurrency,
-            { genRefPrefix });
+            { genRefPrefix, attachments: opt.attachments, genFiles: opt.genFiles });
           if (!conv || !conv.messages.length) throw new Error('无可导出的消息节点');
           const files = [];
-          if (pack === 'files') {
+          if (!isFiles && pack === 'files') {
             for (const f of fmts) {
               const ext = f === 'md' ? 'md' : f === 'html' ? 'html' : f === 'json' ? 'json' : 'txt';
               files.push({ name: `${base}.${ext}`, data: renderFormat(conv, f, opt) });
             }
           }
-          const mdOut = files.find(f => f.name.endsWith('.md')) || { data: renderFormat(conv, 'md', opt) };
-          const qw = qualityCheck(mdOut.data);
-          if (qw.length) state.qualityWarnings.push({ id: meta.id, title: meta.title, issues: qw });
+          if (!isFiles) {
+            const mdOut = files.find(f => f.name.endsWith('.md')) || { data: renderFormat(conv, 'md', opt) };
+            const qw = qualityCheck(mdOut.data);
+            if (qw.length) state.qualityWarnings.push({ id: meta.id, title: meta.title, issues: qw });
+          }
           results[i] = { ok: true, conv, files, attEntries, genEntries, proj, base };
         } catch (e) {
           if (e.message === '__CANCELLED__') throw e;
@@ -2544,21 +2597,33 @@ async function doExport({ retry = false, confirmed = false, ids = null } = {}) {
     await Promise.all(Array.from({ length: Math.min(concurrency, list.length) }, () => worker()));
     if (state.cancelled) throw new Error('__CANCELLED__');
     // 按原始顺序汇总，避免并发文件名去重竞态
-    const used = new Set(), records = [];
+    const used = new Set(), records = [], fileIndex = [];
     for (const r of results) {
       if (!r || !r.ok) continue;
+      const paths = [];
       if (pack === 'files') {
         for (const f of r.files) {
           const actual = uniquePath(f.name, used);
           state.zipFiles.push({ name: actual, data: f.data });
           if (f.name.endsWith('.md')) r.mdFile = actual;
         }
-        for (const a of r.attEntries) state.zipFiles.push({ name: uniquePath(`${r.base}/${a.ref}`, used), data: a.data });
-        for (const a of (r.genEntries || [])) {
-          state.zipFiles.push({ name: uniquePath(`${r.base}/${a.ref}`, used), data: a.data });
-          state.genFileCount++;
+        for (const a of r.attEntries) {
+          const actual = uniquePath(`${r.base}/${a.ref}`, used);
+          state.zipFiles.push({ name: actual, data: a.data });
+          paths.push(actual);
         }
-      } else state.merged.push({ conv: r.conv, attEntries: r.attEntries, genEntries: r.genEntries || [], proj: r.proj, base: r.base });
+        for (const a of (r.genEntries || [])) {
+          const actual = uniquePath(`${r.base}/${a.ref}`, used);
+          state.zipFiles.push({ name: actual, data: a.data });
+          state.genFileCount++;
+          paths.push(actual);
+        }
+      } else {
+        state.merged.push({ conv: r.conv, attEntries: r.attEntries, genEntries: r.genEntries || [], proj: r.proj, base: r.base });
+        for (const a of r.attEntries) paths.push(a.ref);
+        for (const a of (r.genEntries || [])) paths.push(a.ref);
+      }
+      if (isFiles) fileIndex.push({ title: r.conv.title, project: r.proj, paths });
       records.push({ ok: true, id: r.conv.id, title: r.conv.title, project: r.proj, file: r.mdFile || '' });
     }
     for (const f of state.failures) records.push({ ok: false, id: f.id, title: f.title, reason: f.reason });
@@ -2592,20 +2657,31 @@ async function doExport({ retry = false, confirmed = false, ids = null } = {}) {
       const mergedMd = `${PLATFORM}-export-${stamp}.md`;
       records.forEach(r => { if (r.ok) r.file = mergedMd; });
     }
-    state.zipFiles.push({ name: 'index.md', data: buildIndexMd(records, stamp) });
+    if (isFiles) {
+      const lines = [`# 模型生成文件清单（${PLATFORM_LABEL}）`, '', `生成日期：${stamp}`,
+        `涉及对话：${fileIndex.length} 条`, `文件总数：${fileIndex.reduce((s, g) => s + g.paths.length, 0)} 个`, ''];
+      for (const g of fileIndex) {
+        if (!g.paths.length) continue;
+        lines.push(`## ${g.title}`, '');
+        for (const p of g.paths) lines.push(`- [${p.split('/').pop()}](<${p}>)`);
+        lines.push('');
+      }
+      state.zipFiles.push({ name: '文件清单.md', data: lines.join('\n') });
+    } else state.zipFiles.push({ name: 'index.md', data: buildIndexMd(records, stamp) });
     const durationSec = Math.round((Date.now() - state.startTime) / 1000);
     state.zipFiles.push({
       name: '_export-report.json',
       data: JSON.stringify({
         exported_at: new Date().toISOString(), duration_sec: durationSec, total: state.totalCount,
         succeeded: state.totalCount - state.failures.length, failed: state.failures.length,
+        mode: isFiles ? 'files' : 'conversation',
         formats: fmts, projects: state.projects, failures: state.failures,
         quality_warnings: state.qualityWarnings,
         model_output_files: state.genFileCount, file_warnings: state.fileWarnings
       }, null, 2)
     });
     const blob = await createZip(state.zipFiles);
-    dl(blob, `${PLATFORM}-export-${stamp}.zip`);
+    dl(blob, `${PLATFORM}-${isFiles ? 'files' : 'export'}-${stamp}.zip`);
     markExported(records.filter(r => r.ok).map(r => r.id));
     renderList();
     if (state.failures.length) {
@@ -2618,7 +2694,8 @@ async function doExport({ retry = false, confirmed = false, ids = null } = {}) {
     const qTxt = state.qualityWarnings.length ? `，${state.qualityWarnings.length} 条内容有质量提示（详见 _export-report.json）` : '';
     const fTxt = state.genFileCount ? `，含 ${state.genFileCount} 个模型输出文件` : '';
     const wTxt = state.fileWarnings.length ? `，${state.fileWarnings.length} 个文件下载失败（详见 _export-report.json）` : '';
-    setStatus(`导出完成：${state.totalCount - state.failures.length}/${state.totalCount} 条 · ${durationSec} 秒 · ZIP ${(blob.size / 1048576).toFixed(2)} MB${fTxt}${wTxt}${state.failures.length ? `，${state.failures.length} 条失败可点「仅重试失败项」` : ''}${qTxt}`, (state.failures.length || state.fileWarnings.length) ? 'warn' : 'ok');
+    const prefix = isFiles ? '模型文件导出完成' : '导出完成';
+    setStatus(`${prefix}：${state.totalCount - state.failures.length}/${state.totalCount} 条对话 · ${durationSec} 秒 · ZIP ${(blob.size / 1048576).toFixed(2)} MB${fTxt}${wTxt}${state.failures.length ? `，${state.failures.length} 条失败可点「仅重试失败项」` : ''}${qTxt}`, (state.failures.length || state.fileWarnings.length) ? 'warn' : 'ok');
   } catch (e) {
     setStatus(e.message === '__CANCELLED__' ? '已取消导出（未生成 ZIP，已完成的对话未打包）' : '导出失败：' + e.message, 'err');
   } finally {
@@ -2792,8 +2869,10 @@ window.__CBE2__ = {
   gField, gFindTurns, gParseGeminiTurn, geminiBl, geminiFsid,
   drExtractDOM, drFromConversation, drIsReportConv, drPrintReports, drDownloadMd,
   qualityCheck, buildIndexMd, markExported, cmpSemver, checkScriptUpdate, CBE_VERSION, UPDATE_URL,
+  setMainMode, doExport,
   getFailures: () => state.failures,
   getFileWarnings: () => state.fileWarnings,
+  getZipFiles: () => state.zipFiles,
   getDoneIds: () => [...state.doneIds]
 };
 })();
