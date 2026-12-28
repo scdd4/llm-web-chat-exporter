@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>大模型网页端对话导出 · 一键安装</title>
+<style>
+  :root{color-scheme:dark;--bg:#0f141d;--card:#171f2c;--line:#334155;--fg:#f2f6fc;--muted:#b9c6da;--blue:#2563eb;--blue2:#3b82f6;--green:#16a34a}
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;background:radial-gradient(900px 420px at 50% -10%,#1b2a44 0%,var(--bg) 65%);color:var(--fg);font:15px/1.65 system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;padding:40px 18px}
+  .wrap{max-width:720px;margin:0 auto}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:28px 30px;box-shadow:0 20px 60px rgba(0,0,0,.35)}
+  .brand{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+  .ico{width:42px;height:42px;border-radius:11px;background:linear-gradient(135deg,#16b88d,#2563eb);display:grid;place-items:center;font-size:22px;font-weight:700;color:#fff}
+  h1{font-size:1.45em;margin:0;letter-spacing:.2px}
+  .ver{display:inline-block;padding:2px 9px;border:1px solid #3b475c;border-radius:999px;color:#9af0cc;font-size:.78em;font-weight:700}
+  .lead{color:var(--muted);margin:16px 0 22px}
+  .actions{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:22px}
+  a.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;text-decoration:none;font-weight:650;border-radius:10px;padding:12px 20px;border:1px solid #46536b;background:#263246;color:#f2f6fc;transition:.15s}
+  a.btn:hover{border-color:#7fb0ff;background:#30415c;color:#fff}
+  a.btn.primary{background:var(--blue);border-color:var(--blue);color:#fff}
+  a.btn.primary:hover{background:var(--blue2);border-color:var(--blue2)}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;margin:22px 0}
+  .box{background:#111824;border:1px solid var(--line);border-radius:11px;padding:16px 18px}
+  .box h2{font-size:.98em;margin:0 0 8px;color:#e8f1ff}
+  .box p,.box li{color:var(--muted);font-size:.88em;margin:5px 0}
+  .box ol{padding-left:20px;margin:6px 0}
+  .note{border-left:3px solid #16b88d;background:#122126;padding:11px 14px;border-radius:0 8px 8px 0;color:#cfe9e0;font-size:.86em;margin-top:18px}
+  .foot{margin-top:20px;padding-top:16px;border-top:1px solid var(--line);color:var(--muted);font-size:.82em;display:flex;gap:14px;flex-wrap:wrap}
+  .foot a{color:#9dc4ff;text-decoration:none}.foot a:hover{text-decoration:underline}
+  code{background:#0c111a;border:1px solid #2c384b;border-radius:5px;padding:1px 6px;color:#cfe0ff;font-size:.9em}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card">
+    <div class="brand">
+      <div class="ico" aria-hidden="true">⇩</div>
+      <div><h1>大模型网页端对话导出</h1><div><span class="ver" id="ver">v2.4.9</span> <span style="color:var(--muted);font-size:.85em">作者 Sine · MIT 开源</span></div></div>
+    </div>
+    <p class="lead">自动识别 ChatGPT / Gemini，批量导出对话正文、模型生成文件与纯净 Deep Research 报告。同时支持 <strong>暴力猴（Violentmonkey）</strong> 与 <strong>篡改猴（Tampermonkey）</strong>，全程本地处理，零外部依赖。</p>
+
+    <div class="actions">
+      <a class="btn primary" id="installBtn" href="https://sine.yn.cn/userscript/cbe.user.js">⇩ 一键安装脚本</a>
+      <a class="btn" id="downloadBtn" href="https://sine.yn.cn/userscript/cbe.user.js" download="大模型网页端对话导出.user.js">⬇ 下载 .user.js 文件</a>
+    </div>
+
+    <div class="note">点击「一键安装脚本」后，已安装的暴力猴或篡改猴会自动弹出安装确认页；点击「下载」可保存脚本文件，再拖入管理器导入。安装后由 <code>@updateURL</code> 从 <code>https://sine.yn.cn/userscript/cbe.user.js</code> 自动获取新版本。</div>
+
+    <div class="grid">
+      <div class="box">
+        <h2>暴力猴 · Violentmonkey</h2>
+        <ol>
+          <li>在 Edge / Chrome 扩展商店安装暴力猴</li>
+          <li>点击上方「一键安装脚本」并确认安装</li>
+          <li>在暴力猴仪表盘中可手动「检查更新」</li>
+        </ol>
+      </div>
+      <div class="box">
+        <h2>篡改猴 · Tampermonkey</h2>
+        <ol>
+          <li>在 Edge / Chrome 扩展商店安装篡改猴</li>
+          <li>点击上方「一键安装脚本」并确认安装</li>
+          <li>在「设定 → 一般 → 自动更新」中保持开启</li>
+        </ol>
+      </div>
+    </div>
+
+    <div class="box">
+      <h2>隐私与兼容说明</h2>
+      <p>脚本仅在浏览器本地运行，使用页面已登录会话访问 ChatGPT / Gemini 同源接口；自动更新只拉取公开脚本源码，不上传任何对话内容或凭据。</p>
+      <p>请只启用<strong>其中一个</strong>油猴管理器运行本脚本，避免两者重复注入；若升级后看到两个同名条目，请删除旧条目。</p>
+    </div>
+
+    <div class="foot">
+      <span id="status">正在读取线上版本…</span>
+      <a href="https://github.com/scdd4/llm-web-chat-exporter" target="_blank" rel="noopener">GitHub 源码与变更记录</a>
+      <a href="https://sine.yn.cn/userscript/cbe.user.js" target="_blank" rel="noopener">查看脚本文本</a>
+    </div>
+  </div>
+</div>
+<script>
+(() => {
+  const ABS = 'https://sine.yn.cn/userscript/cbe.user.js';
+  const sameOrigin = location.protocol === 'https:' && location.hostname === 'sine.yn.cn';
+  const url = sameOrigin ? 'cbe.user.js' : ABS;
+  const install = document.getElementById('installBtn');
+  const dl = document.getElementById('downloadBtn');
+  install.href = url;
+  dl.href = url;
+  fetch(url, { cache: 'no-store' })
+    .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
+    .then(t => {
+      const m = t.match(/^\s*\/\/\s*@version\s+(\S+)/m);
+      if (m) {
+        document.getElementById('ver').textContent = 'v' + m[1];
+        dl.setAttribute('download', '大模型网页端对话导出-v' + m[1] + '.user.js');
+      }
+      document.getElementById('status').textContent = '线上脚本可用 · 与自动更新地址同步';
+    })
+    .catch(() => { document.getElementById('status').textContent = '无法读取线上版本，可直接点击安装按钮'; });
+})();
+</script>
+</body>
+</html>
