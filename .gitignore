@@ -1,0 +1,26 @@
+# 敏感配置（禁止提交真实密码、私钥、Token）
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+id_rsa*
+id_ed25519*
+
+# 本地交接与服务器私有资料
+OpenRemote_后台配置交接/
+服务器与域名配置文档/
+
+# Python / Node 缓存
+__pycache__/
+*.py[cod]
+node_modules/
+*.log
+tests/cbe2_harness_*.html
+
+# 系统与编辑器
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

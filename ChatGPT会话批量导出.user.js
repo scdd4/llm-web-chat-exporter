@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         大模型网页端对话导出
 // @namespace    https://workbuddy.local/chatgpt-export
-// @version      2.4.7
-// @description  大模型网页端对话导出：自动识别 ChatGPT / Gemini，顶部可切换「导出对话」与「导出模型生成的文件」双主模式；支持按项目或逐条批量导出对话为 Markdown / HTML / JSON / TXT，或只打包生成图片、PPT/PDF/文档、音视频、纯净 Deep Research 报告与附件并生成文件清单。DR 报告仅导出报告正文与来源，不含提问与方案；优先从报告页面提取以规避占位链接。支持当前对话一键导出、内容预览、增量导出、设置记忆与质量自检，面板右下角显示版本号与检查更新入口。全程本地处理，零外部依赖。
+// @version      2.4.8
+// @description  大模型网页端对话导出：自动识别 ChatGPT / Gemini，顶部可切换「导出对话」与「导出模型生成的文件」双主模式；支持按项目或逐条批量导出对话为 Markdown / HTML / JSON / TXT，或只打包生成图片、PPT/PDF/文档、音视频、纯净 Deep Research 报告与附件并生成文件清单。DR 报告仅导出报告正文与来源，不含提问与方案；优先从报告页面提取以规避占位链接。支持当前对话一键导出、内容预览、增量导出、设置记忆与质量自检，界面采用渐进披露精简布局，面板右下角显示版本号与检查更新入口。全程本地处理，零外部依赖。
 // @author       Sine
 // @match        https://chatgpt.com/*
 // @match        https://chat.openai.com/*
@@ -19,7 +19,7 @@
 const PLATFORM = /gemini\.google\.com/i.test(location.hostname) ? 'gemini' : 'chatgpt';
 const PLATFORM_LABEL = PLATFORM === 'gemini' ? 'Gemini' : 'ChatGPT';
 const TAG = '[大模型网页端对话导出]';
-const CBE_VERSION = '2.4.7';
+const CBE_VERSION = '2.4.8';
 const UPDATE_URL = 'https://sine.yn.cn/userscript/cbe.user.js';
 const FENCE = String.fromCharCode(96).repeat(3);
 const STORE_PREFIX = 'cbe2:detail:';
@@ -1830,8 +1830,13 @@ setHTML(root, `
 *{box-sizing:border-box}
 #fab{position:fixed;background:linear-gradient(160deg,#16b88d,#0c8c6a);color:#fff;border:1px solid #59e0be;border-radius:99px;padding:12px 20px;font:inherit;font-weight:700;font-size:.95em;cursor:pointer;box-shadow:0 6px 24px rgba(0,0,0,.45),0 0 0 2px rgba(22,184,141,.22);transition:padding .12s,border-radius .12s,filter .12s}
 #fab:hover{filter:brightness(1.12)}
-#panel{position:fixed;width:min(680px,calc(100vw - 84px));max-width:calc(100vw - 36px);height:min(820px,calc(100vh - 84px));background:#151b26;border:1px solid #3b475c;border-radius:14px;box-shadow:0 18px 60px rgba(0,0,0,.6);display:flex;flex-direction:column;overflow:hidden}
+#panel{position:fixed;width:min(620px,calc(100vw - 84px));max-width:calc(100vw - 36px);height:min(660px,calc(100vh - 96px));background:#151b26;border:1px solid #3b475c;border-radius:14px;box-shadow:0 18px 60px rgba(0,0,0,.6);display:flex;flex-direction:column;overflow:hidden}
 #panel[hidden]{display:none}
+/* 渐进披露：折叠层默认隐藏，统一 8px 间距节奏 */
+#advPanel[hidden],#listBar[hidden],#optPanel[hidden],#moreMenu[hidden],#pause[hidden],#cancel[hidden],#modeHint{display:none !important}
+.fold{background:#121824;border:1px solid #2c384b;border-radius:9px;padding:9px 12px;display:flex;flex-direction:column;gap:8px}
+.icon{padding:5px 9px;min-width:30px;line-height:1.2}
+#moreMenu{position:absolute;right:14px;top:48px;z-index:8;background:#1d2432;border:1px solid #46536b;border-radius:10px;padding:10px 12px;box-shadow:0 12px 34px rgba(0,0,0,.5);display:flex;flex-direction:column;gap:8px;min-width:180px}
 /* 优选位置：顶栏居中标准工具栏按钮 + 居中弹出面板；避开侧栏、头像与底部输入区 */
 :host([data-dock="toolbar"]) #fab{left:50%;top:12px;right:auto;bottom:auto;transform:translateX(-50%);padding:7px 18px;min-height:36px;font-size:.9em;display:inline-flex;align-items:center;gap:7px;white-space:nowrap;box-shadow:0 3px 14px rgba(0,0,0,.35),0 0 0 2px rgba(22,184,141,.25)}
 :host([data-dock="toolbar"]) #panel{left:50%;top:58px;right:auto;bottom:auto;transform:translateX(-50%)}
@@ -1844,47 +1849,51 @@ setHTML(root, `
 :host([data-dock="topright"]) #panel{right:18px;top:116px;left:auto;bottom:auto}
 :host([data-dock="bottomleft"]) #fab{left:18px;bottom:18px;right:auto;top:auto}
 :host([data-dock="bottomleft"]) #panel{left:18px;bottom:74px;right:auto;top:auto}
-header{padding:14px 18px;background:#1d2432;border-bottom:1px solid #3b475c;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-header b{font-size:1.08em;letter-spacing:.2px}header .sp{flex:1}.hint{color:#a9b6cc;font-size:.82em}
+header{position:relative;padding:10px 14px;background:#1d2432;border-bottom:1px solid #3b475c;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+header b{font-size:1.02em;letter-spacing:.2px;white-space:nowrap}header .sp{flex:1;min-width:4px}.hint{color:#a9b6cc;font-size:.82em}
+#quickCur{white-space:nowrap}
+.hbtns,.tools-right{display:inline-flex;align-items:center;gap:4px;flex:0 0 auto;margin-left:auto}
+.tools-right{gap:8px}
+#scan{border-color:#4f8cff;background:rgba(79,140,255,.14);color:#e3eeff;font-weight:600}
 button{font:inherit;font-size:.92em;cursor:pointer;border:1px solid #46536b;background:#283244;color:#f2f5fa;border-radius:8px;padding:8px 13px;transition:.12s}
 button:hover:not(:disabled){border-color:#6ca0ff;color:#a9c7ff}button:disabled{opacity:.45;cursor:not-allowed}
 button.primary{background:#2563eb;border-color:#2563eb;color:#fff;font-weight:650}button.primary:hover:not(:disabled){background:#1d4ed8;color:#fff}
 button.sm{padding:5px 11px;font-size:.84em}button.ghost{background:transparent}
-input,select{font:inherit;font-size:.92em;background:#0f141d;color:#f2f5fa;border:1px solid #46536b;border-radius:8px;padding:8px 11px;outline:none}
+button.cta{background:linear-gradient(160deg,#16b88d,#0c8c6a);border-color:#59e0be;color:#fff;font-weight:700;padding:8px 18px}
+button.cta:hover:not(:disabled){background:linear-gradient(160deg,#1acb9b,#0fa277);color:#fff}
+input,select{font:inherit;font-size:.92em;background:#0f141d;color:#f2f5fa;border:1px solid #46536b;border-radius:8px;padding:7px 10px;outline:none}
 input:focus,select:focus{border-color:#6ca0ff}
 input[type=checkbox]{width:16px;height:16px;accent-color:#4f8cff;cursor:pointer}label{display:inline-flex;align-items:center;gap:6px;cursor:pointer;user-select:none}
-#mainMode{padding:10px 18px;background:#131925;border-bottom:1px solid #3b475c;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-#mainMode .tabs button{padding:7px 15px}
-#mainMode .tabs button.on{background:#16b88d;border-color:#16b88d;color:#fff}
-#mainMode .hint{margin-left:auto;font-size:.8em}
+#mainMode{padding:8px 16px;background:#131925;border-bottom:1px solid #3b475c;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#mainMode .tabs button{padding:6px 14px}
+#mainMode .tabs button.on{background:#2563eb;border-color:#2563eb;color:#fff}
 #fmtRow[hidden],#fileOnlyRow[hidden]{display:none}
-#cfg{padding:14px 18px;border-bottom:1px solid #3b475c;display:flex;flex-direction:column;gap:11px;background:#19202c}
+#cfg{padding:11px 16px;border-bottom:1px solid #3b475c;display:flex;flex-direction:column;gap:9px;background:#19202c}
 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .row .lbl{color:#a9b6cc;font-size:.86em;min-width:52px}
-#cfg input[type=date]{width:148px}#cfg select{flex:1;min-width:180px}
-#cfg .datewrap{display:flex;align-items:center;gap:8px;flex:1;min-width:260px}
-.tabs{display:inline-flex;gap:5px;background:#0f141d;padding:4px;border-radius:9px;border:1px solid #46536b}
-.tabs button{border:0;background:transparent;padding:7px 15px;font-weight:600;color:#b6c2d6}
-.tabs button.on{background:#2563eb;color:#fff}
-.tabs button:hover:not(.on){color:#fff;background:#283244}
-#projBox,#convBox{display:none;background:#121824;border:1px solid #3b475c;border-radius:9px;padding:10px 12px}
+#cfg input[type=date]{width:138px}#cfg select{flex:1;min-width:160px}
+#cfg .datewrap{display:flex;align-items:center;gap:8px;flex:1;min-width:240px}
+#cfgTop{flex-wrap:wrap}
+#projBox,#convBox{display:none;background:#121824;border:1px solid #2c384b;border-radius:9px;padding:9px 12px;flex:1 0 100%}
 #projBox.show,#convBox.show{display:block}
-#projList{max-height:142px;overflow:auto;display:flex;flex-direction:column;gap:5px;margin:8px 0 4px}
+#projList{max-height:116px;overflow:auto;display:flex;flex-direction:column;gap:4px;margin:7px 0 2px}
 #projList label{padding:5px 7px;border-radius:6px;background:#1b2433;cursor:pointer}
 #projList label:hover{background:#263348}
 #projList .pname{font-weight:600}#projList .pcount{color:#a9b6cc;font-size:.82em;margin-left:8px}
 #convUrl{flex:1;min-width:240px}
 .pickerHead{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-#tools{padding:11px 18px;border-bottom:1px solid #3b475c;display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:#171e29}
-#tools input[type=text]{flex:1;min-width:150px}
-#stat{font-size:.84em;color:#b6c2d6;margin-left:auto}
-#list{flex:1;overflow:auto;padding:8px 12px}
+#tools{padding:8px 14px;border-bottom:1px solid #3b475c;display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:#171e29}
+#tools input[type=text]{flex:1;min-width:120px}
+#listBar{padding:8px 14px;border-bottom:1px solid #3b475c;background:#141a24}
+#listBar select{flex:0 1 150px;min-width:110px}
+#stat{font-size:.82em;color:#b6c2d6;white-space:nowrap}
+#list{flex:1;overflow:auto;padding:6px 12px}
 .item{display:flex;gap:11px;align-items:flex-start;padding:10px 12px;border-radius:9px;cursor:pointer;border:1px solid transparent;margin-bottom:3px}
 .item:hover{background:#222c3d}.item.sel{background:rgba(79,140,255,.14);border-color:rgba(108,160,255,.35)}
 .item .meta{min-width:0;flex:1}.item .t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600;font-size:.96em;line-height:1.45}
 .item .i{color:#a9b6cc;font-size:.8em;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tag{display:inline-block;background:#29364c;color:#b9d0ff;border-radius:4px;padding:0 6px;margin-left:6px;font-size:.92em}
-#foot{padding:14px 18px;border-top:1px solid #3b475c;background:#19202c;display:flex;flex-direction:column;gap:11px}
+#foot{padding:10px 16px;border-top:1px solid #3b475c;background:#19202c;display:flex;flex-direction:column;gap:8px}
 #status{flex:1;min-width:150px;font-size:.86em;color:#b6c2d6;min-height:20px;line-height:1.45}#status.err{color:#ff8c8c}#status.ok{color:#6ee7a8}#status.warn{color:#fcd34d}
 #bar{height:6px;background:#2b3547;border-radius:99px;overflow:hidden;display:none}#bar>i{display:block;height:100%;width:0;background:#3b82f6;transition:width .2s}
 ::-webkit-scrollbar{width:9px}::-webkit-scrollbar-thumb{background:#46536b;border-radius:5px}
@@ -1913,7 +1922,7 @@ header button{cursor:pointer}
 #progRow.show{display:flex}
 #bar{flex:1;min-width:120px}
 #bar>i{width:0}
-#summary{font-size:.82em;color:#cbd7ea;background:#121824;border:1px solid #3b475c;border-radius:7px;padding:7px 10px}
+#summary{font-size:.83em;color:#cbd7ea;padding:0 2px;line-height:1.5}
 #summary b{color:#f2f5fa}
 #confirmBar{display:none;align-items:center;gap:10px;flex-wrap:wrap;background:#2b2318;border:1px solid #8a6a2f;border-radius:8px;padding:9px 12px}
 #confirmBar.show{display:flex}
@@ -1962,7 +1971,7 @@ button.onFilter{background:#2563eb;border-color:#2563eb;color:#fff}
 </style>
 <button id="fab" title="大模型网页端对话导出（Alt+Shift+E）" aria-label="打开大模型网页端对话导出面板"><span aria-hidden="true">⇩</span><span>导出</span></button>
 <div id="panel" hidden role="dialog" aria-modal="false" aria-labelledby="panelTitle">
-  <header id="panelHead"><b id="panelTitle">大模型网页端对话导出</b><span class="plat" id="platBadge"></span><span class="sp"></span><button class="sm primary" id="quickCur" title="无需扫描，直接导出当前打开的对话">⚡ 导出当前对话</button><span class="hint">本地直连 · 不上传</span><button class="sm ghost" id="dockBtn" title="切换悬浮位置" aria-label="切换悬浮位置">⇤ 左侧</button><button class="sm ghost" id="fontBtn" title="切换字号" aria-label="切换字号">A+</button><button class="sm ghost" id="close" title="关闭面板（Esc）" aria-label="关闭面板">✕</button></header>
+  <header id="panelHead"><b id="panelTitle">大模型网页端对话导出</b><span class="plat" id="platBadge"></span><span class="sp"></span><button class="sm ghost" id="quickCur" title="无需扫描，直接导出当前打开的对话">⚡ 当前对话</button><span class="hbtns"><button class="sm ghost icon" id="moreBtn" title="界面设置" aria-label="更多设置" aria-expanded="false">⋮</button><button class="sm ghost icon" id="close" title="关闭面板（Esc）" aria-label="关闭面板">✕</button></span><div id="moreMenu" hidden><span class="hint">本地直连 · 不上传</span><div class="row"><button class="sm ghost" id="dockBtn" title="切换悬浮位置" aria-label="切换悬浮位置">⇤ 顶栏</button><button class="sm ghost" id="fontBtn" title="切换字号" aria-label="切换字号">A+</button></div></div></header>
   <div id="mainMode" role="tablist" aria-label="导出主模式">
     <div class="tabs">
       <button data-main="conversation" class="on" role="tab" aria-selected="true">💬 导出对话</button>
@@ -1971,83 +1980,93 @@ button.onFilter{background:#2563eb;border-color:#2563eb;color:#fff}
     <span class="hint" id="modeHint">导出完整对话内容，可附带模型生成文件</span>
   </div>
   <div id="cfg">
-    <div id="chatgptOnly">
-      <div class="row"><span class="lbl">范围</span>
+    <div class="row" id="cfgTop">
+      <div id="chatgptOnly" style="display:contents">
+        <span class="lbl">范围</span>
         <div class="tabs" id="scopeTabs" role="tablist" aria-label="导出范围模式">
           <button data-mode="project" class="on" role="tab" aria-selected="true">按项目</button>
           <button data-mode="conversation" role="tab" aria-selected="false">按对话</button>
           <button data-mode="all" role="tab" aria-selected="false">全部</button>
         </div>
-        <button class="sm ghost" id="refreshProj">刷新项目</button>
+        <button class="sm ghost" id="refreshProj" title="刷新项目列表">刷新</button>
+        <div id="projBox" class="show">
+          <div class="pickerHead"><b>选择项目</b><span style="flex:1"></span><button class="sm ghost" id="projAll">全选</button><button class="sm ghost" id="projNone">清空</button></div>
+          <div id="projList"></div>
+        </div>
       </div>
-      <div id="projBox" class="show">
-        <div class="pickerHead"><b>勾选要导出的项目</b><span class="hint">可多选，扫描后仍可逐条勾选对话</span><span style="flex:1"></span>
-          <button class="sm ghost" id="projAll">全选项目</button><button class="sm ghost" id="projNone">清空项目</button></div>
-        <div id="projList"></div>
+      <div id="geminiOnly" style="display:contents"><span class="lbl">范围</span>
+        <select id="gemScope" style="flex:1;min-width:180px"><option value="all">全部对话</option><option value="current">仅当前打开的对话</option></select>
       </div>
+      <span style="flex:1"></span>
+      <button id="scan">扫描会话</button>
+      <button class="sm ghost" id="advBtn" aria-expanded="false" title="日期范围与筛选条件">筛选 ▾</button>
     </div>
-    <div id="geminiOnly" class="row"><span class="lbl">范围</span>
-      <select id="gemScope" style="flex:1;min-width:180px"><option value="all">全部对话（含所有会话列表）</option><option value="current">仅当前打开的对话</option></select>
-      <span class="hint">逐条勾选见下方列表</span>
+    <div id="advPanel" class="fold" hidden>
+      <div class="row"><span class="lbl">日期</span><div class="datewrap"><input type="date" id="from"><span class="hint">至</span><input type="date" id="to"></div><label><input type="checkbox" id="archived"> 含归档</label><label id="drOnlyLabel" hidden><input type="checkbox" id="drOnly"> 仅深度研究报告</label></div>
     </div>
     <div id="convBox">
       <div class="pickerHead"><b>指定单条对话</b><span class="hint" id="convHint">粘贴 chatgpt.com/c/… 链接或对话 ID</span></div>
       <div class="row" style="margin-top:8px"><input type="text" id="convUrl" placeholder="https://chatgpt.com/c/对话ID"><button class="sm" id="addConv">添加对话</button><button class="sm ghost" id="addCurrent">添加当前对话</button></div>
-      <div class="hint" style="margin-top:6px">或点击「扫描会话」加载全部对话，在下方按标题搜索并逐条勾选。</div>
     </div>
-    <div class="row"><span class="lbl">日期</span><div class="datewrap"><input type="date" id="from"><span class="hint">至</span><input type="date" id="to"></div><label><input type="checkbox" id="archived"> 含归档</label><label id="drOnlyLabel" hidden><input type="checkbox" id="drOnly"> 仅深度研究报告</label><button class="sm primary" id="scan">扫描会话</button></div>
     <div id="drBox">
-      <div class="row"><span class="drt">Deep Research 深度研究报告</span><span style="flex:1"></span><button class="sm ghost" id="drDetect">检测当前报告</button></div>
+      <div class="row"><span class="drt">Deep Research 报告</span><span style="flex:1"></span><button class="sm ghost" id="drDetect">检测当前报告</button></div>
       <div id="drStatus">未检测到当前页报告；可打开 Gemini 深度研究报告页面后点击「检测当前报告」，或扫描后批量导出。</div>
       <div id="drBtns">
-        <button class="sm" id="drMd">报告导出 MD</button>
-        <button class="sm" id="drPdf">报告导出 PDF</button>
-        <button class="sm ghost" id="drBatchMd">批量 DR 报告 MD（ZIP）</button>
-        <button class="sm ghost" id="drBatchPdf">批量 DR 报告 PDF（合并打印）</button>
+        <button class="sm" id="drMd">导出 MD</button>
+        <button class="sm" id="drPdf">导出 PDF</button>
+        <button class="sm ghost" id="drBatchMd" title="批量导出所有检测到的报告为 MD（ZIP）">批量 MD</button>
+        <button class="sm ghost" id="drBatchPdf" title="批量导出所有检测到的报告为 PDF（合并打印）">批量 PDF</button>
       </div>
     </div>
   </div>
   <div id="tools">
-    <div id="searchWrap"><input type="text" id="search" placeholder="按标题筛选…（按 / 快速定位）" aria-label="按标题筛选对话"><button class="sm ghost" id="searchClear" hidden title="清空筛选" aria-label="清空筛选">✕</button></div>
-    <select id="listProj" style="flex:0 1 160px;min-width:110px" aria-label="按项目筛选列表"><option value="">全部项目</option></select>
-    <select id="sortBy" style="flex:0 0 118px" aria-label="对话排序">
+    <div id="searchWrap"><input type="text" id="search" placeholder="筛选对话…（/ 快速定位）" aria-label="按标题筛选对话"><button class="sm ghost" id="searchClear" hidden title="清空筛选" aria-label="清空筛选">✕</button></div>
+    <button class="sm ghost" id="onlyUndone" title="仅显示尚未导出过的对话（增量导出）">仅未导出</button>
+    <span class="tools-right"><span id="stat">尚未扫描</span><button class="sm ghost" id="listBtn" aria-expanded="false" title="项目筛选、排序与批量选择">更多 ▾</button></span>
+  </div>
+  <div id="listBar" class="row" hidden>
+    <select id="listProj" aria-label="按项目筛选列表"><option value="">全部项目</option></select>
+    <select id="sortBy" aria-label="对话排序">
       <option value="updated_desc">最新更新</option><option value="updated_asc">最早更新</option><option value="title_asc">标题 A-Z</option>
     </select>
     <button class="sm ghost" id="selAll">全选</button><button class="sm ghost" id="selNone">清空</button><button class="sm ghost" id="selInv">反选</button>
-    <button class="sm ghost" id="onlyUndone" title="仅显示尚未导出过的对话（增量导出）">仅未导出</button>
-    <span id="stat">尚未扫描</span>
   </div>
   <div id="list"></div>
   <div id="foot">
-    <div class="row" id="fmtRow">
-      <span class="lbl">格式</span>
-      <label><input type="checkbox" class="fmt" value="md" checked> Markdown</label>
-      <label><input type="checkbox" class="fmt" value="html"> HTML</label>
-      <label><input type="checkbox" class="fmt" value="json"> JSON</label>
-      <label><input type="checkbox" class="fmt" value="txt"> TXT</label>
-      <span style="width:10px"></span>
-      <label><input type="checkbox" id="frontmatter" checked> YAML 头</label>
-      <label id="attLabel"><input type="checkbox" id="attachments" checked> 附件</label>
-      <label id="genLabel" title="导出模型生成的图片、PPT/PDF/文档、音视频等输出文件"><input type="checkbox" id="genFiles" checked> 模型输出文件</label>
-    </div>
-    <div class="row" id="fileOnlyRow" hidden>
-      <span class="lbl">内容</span>
-      <label><input type="checkbox" id="fileModeGen" checked> 模型生成文件（图片 / PPT / PDF / 音视频 / DR 报告）</label>
-      <label><input type="checkbox" id="fileModeAtt"> 同时包含上传附件</label>
-      <span class="hint">只打包文件与文件清单，不导出对话正文</span>
-    </div>
-    <div class="row">
-      <span class="lbl">打包</span>
-      <select id="pack" style="flex:1;min-width:180px"><option value="files">每对话独立文件（ZIP）</option><option value="merged">按格式合并单文件（ZIP）</option></select>
-      <span class="lbl" style="min-width:36px">并发</span>
-      <select id="concurrency" style="flex:0 0 94px" title="并行请求数，触发 429 时自动降速">
-        <option value="1">1 保守</option><option value="2">2</option><option value="4" selected>4 推荐</option><option value="6">6</option><option value="8">8 激进</option>
-      </select>
-      <button class="sm" id="pause" disabled>暂停</button>
-      <button class="sm" id="cancel" disabled>取消</button>
-      <button class="primary" id="start">开始导出</button>
-    </div>
     <div id="summary">将导出 <b>0</b> 条对话 · Markdown · 4 并发</div>
+    <div class="row" id="actionRow">
+      <button class="sm ghost" id="optBtn" aria-expanded="false" title="格式、内容与打包选项">导出选项 ▾</button>
+      <span style="flex:1"></span>
+      <button class="sm" id="pause" hidden disabled>暂停</button>
+      <button class="sm" id="cancel" hidden disabled>取消</button>
+      <button class="cta" id="start">开始导出</button>
+    </div>
+    <div id="optPanel" class="fold" hidden>
+      <div class="row" id="fmtRow">
+        <span class="lbl">格式</span>
+        <label><input type="checkbox" class="fmt" value="md" checked> Markdown</label>
+        <label><input type="checkbox" class="fmt" value="html"> HTML</label>
+        <label><input type="checkbox" class="fmt" value="json"> JSON</label>
+        <label><input type="checkbox" class="fmt" value="txt"> TXT</label>
+        <span style="width:8px"></span>
+        <label><input type="checkbox" id="frontmatter" checked> YAML 头</label>
+        <label id="attLabel"><input type="checkbox" id="attachments" checked> 附件</label>
+        <label id="genLabel" title="导出模型生成的图片、PPT/PDF/文档、音视频等输出文件"><input type="checkbox" id="genFiles" checked> 模型输出文件</label>
+      </div>
+      <div class="row" id="fileOnlyRow" hidden>
+        <span class="lbl">内容</span>
+        <label><input type="checkbox" id="fileModeGen" checked> 模型生成文件（图片 / PPT / PDF / 音视频 / DR 报告）</label>
+        <label><input type="checkbox" id="fileModeAtt"> 同时包含上传附件</label>
+      </div>
+      <div class="row" id="packRow">
+        <span class="lbl">打包</span>
+        <select id="pack" style="flex:1;min-width:180px"><option value="files">每对话独立文件（ZIP）</option><option value="merged">按格式合并单文件（ZIP）</option></select>
+        <span class="lbl" style="min-width:36px">并发</span>
+        <select id="concurrency" style="flex:0 0 94px" title="并行请求数，触发 429 时自动降速">
+          <option value="1">1 保守</option><option value="2">2</option><option value="4" selected>4 推荐</option><option value="6">6</option><option value="8">8 激进</option>
+        </select>
+      </div>
+    </div>
     <div id="confirmBar" role="alert"><span id="confirmText"></span><span style="flex:1"></span><button class="sm ghost" id="confirmNo">返回调整</button><button class="sm primary" id="confirmYes">确认导出</button></div>
     <div id="progRow"><span id="progText"></span><div id="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div></div>
     <div id="failBox"><div class="fh"><b>部分对话导出失败</b><span id="failSummary"></span><span style="flex:1"></span><button class="sm" id="retryFail">仅重试失败项</button><button class="sm ghost" id="failClose">收起</button></div><div id="failList"></div></div>
@@ -2081,11 +2100,7 @@ function toast(msg, ms = 3600) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => el.classList.remove('show'), ms);
 }
-function showHintOnce() {
-  if (storeGet('cbe2:hint')) return;
-  storeSet('cbe2:hint', '1');
-  toast('入口：顶部绿色「⇩ 导出」按钮；面板顶部可切换「导出对话」或「导出模型生成的文件」，Alt+Shift+E 快速开关', 5000);
-}
+function showHintOnce() { /* 精简界面：不再弹出首次引导横幅 */ }
 const setProgress = (p, text = '') => {
   const on = p >= 0;
   $('progRow').classList.toggle('show', on);
@@ -2180,14 +2195,14 @@ function updateSummary() {
     ? ($('gemScope').value === 'current' ? '当前对话' : '全部对话') + ($('drOnly').checked ? ' · 仅DR报告' : '')
     : { project: '按项目', conversation: '按对话', all: '全部' }[state.scopeMode];
   if (isFiles) {
-    const what = [$('fileModeGen').checked ? '生成文件' : '', $('fileModeAtt').checked ? '上传附件' : ''].filter(Boolean).join(' + ') || '未选内容';
-    setHTML($('summary'), `将导出 <b>${n}</b> 条对话中的 ${esc(what)} · ${esc(scope)} · ${conc} 并发 · 附文件清单`);
+    const what = [$('fileModeGen').checked ? '生成文件' : '', $('fileModeAtt').checked ? '附件' : ''].filter(Boolean).join('+') || '未选内容';
+    setHTML($('summary'), `将导出 <b>${n}</b> 条中的 ${esc(what)} · ${esc(scope)} · ${conc} 并发`);
   } else {
     const extras = [
-      $('attachments').checked ? '含附件' : '',
-      $('genFiles').checked ? '含模型输出文件' : ''
-    ].filter(Boolean).join(' · ');
-    setHTML($('summary'), `将导出 <b>${n}</b> 条对话 · ${esc(scope)} · ${esc(fmts)} · ${conc} 并发${extras ? ' · ' + esc(extras) : ''}`);
+      $('attachments').checked ? '附件' : '',
+      $('genFiles').checked ? '文件' : ''
+    ].filter(Boolean).join('+');
+    setHTML($('summary'), `将导出 <b>${n}</b> 条 · ${esc(scope)} · ${esc(fmts)} · ${conc} 并发${extras ? ' · ' + esc(extras) : ''}`);
   }
   return n;
 }
@@ -2289,6 +2304,22 @@ async function checkScriptUpdate() {
   }
 }
 $('checkUpdate').onclick = checkScriptUpdate;
+/* 渐进披露：低频设置收纳进折叠层，点击切换并保持无障碍状态同步 */
+const toggleFold = (btnId, panelId) => {
+  const btn = $(btnId), panel = $(panelId);
+  panel.hidden = !panel.hidden;
+  btn.setAttribute('aria-expanded', String(!panel.hidden));
+};
+$('moreBtn').onclick = e => { e.stopPropagation(); toggleFold('moreBtn', 'moreMenu'); };
+$('advBtn').onclick = () => toggleFold('advBtn', 'advPanel');
+$('listBtn').onclick = () => toggleFold('listBtn', 'listBar');
+$('optBtn').onclick = () => toggleFold('optBtn', 'optPanel');
+$('panel').addEventListener('click', e => {
+  if (!$('moreMenu').hidden && !e.target.closest('#moreMenu,#moreBtn')) {
+    $('moreMenu').hidden = true;
+    $('moreBtn').setAttribute('aria-expanded', 'false');
+  }
+});
 $('fontBtn').onclick = () => {
   state.fontStep = (state.fontStep + 1) % FONT_SIZES.length;
   host.style.setProperty('--fs', FONT_SIZES[state.fontStep] + 'px');
@@ -2741,6 +2772,7 @@ async function doExport({ retry = false, confirmed = false, ids = null } = {}) {
   state.zipFiles = []; state.merged = []; state.failures = []; state.qualityWarnings = [];
   state.genFileCount = 0; state.fileWarnings = []; state.doneCount = 0; state.totalCount = list.length;
   $('start').disabled = true; $('pause').disabled = false; $('cancel').disabled = false;
+  $('pause').hidden = false; $('cancel').hidden = false;
   $('cancel').textContent = '取消';
   setProgress(0, `已处理 0/${list.length} · 准备中`);
   try {
@@ -2899,6 +2931,7 @@ async function doExport({ retry = false, confirmed = false, ids = null } = {}) {
     state.running = false; state.merged = null; state.cancelArmed = false;
     setProgress(-1);
     $('start').disabled = false; $('pause').disabled = true; $('cancel').disabled = true;
+    $('pause').hidden = true; $('cancel').hidden = true;
     $('pause').textContent = '暂停'; $('cancel').textContent = '取消';
     updateSummary();
   }

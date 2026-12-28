@@ -1,0 +1,91 @@
+# 大模型网页端对话导出（LLM Web Chat Exporter）
+
+面向 **ChatGPT** 与 **Gemini** 网页端的油猴用户脚本：直连浏览器已登录会话，批量导出对话正文、模型生成文件与纯净 Deep Research 报告。全程在浏览器本地处理，零第三方依赖、不上传用户数据。
+
+- 当前版本：**v2.4.9**
+- 作者：**Sine**
+- 许可：**MIT**（见 [LICENSE](LICENSE)，任何人可自由安装、使用、分发与部署）
+- 兼容管理器：**暴力猴（Violentmonkey）**、**篡改猴（Tampermonkey）**
+- 脚本标识：`@name 大模型网页端对话导出`；项目短 ID：`llm-export`
+- 官方一键安装页：`https://sine.yn.cn/userscript/install.html`（可下载单文件 [install.html](install.html)）
+- 官方自动更新地址：`https://sine.yn.cn/userscript/cbe.user.js`（公开只读，由作者域名服务器统一提供）
+
+## 快速安装（任何人可用）
+
+1. 在 Edge / Chrome 安装 **暴力猴** 或 **篡改猴**（任选其一，不要同时启用两个管理器运行本脚本）。
+2. 打开 **[一键安装页](https://sine.yn.cn/userscript/install.html)**，点击「一键安装脚本」；或下载本仓库的 `ChatGPT会话批量导出.user.js` 拖入管理器导入；或直接打开 **[https://sine.yn.cn/userscript/cbe.user.js](https://sine.yn.cn/userscript/cbe.user.js)** 由管理器拦截安装。
+3. 打开 `chatgpt.com` 或 `gemini.google.com` 并登录，页面顶栏中央会出现绿色「⇩ 导出」按钮（快捷键 `Alt+Shift+E`）；点击打开面板。
+4. 面板右下角显示当前版本与「检查更新」按钮；管理器按 `@updateURL` 自动检查并确认安装新版本（篡改猴在「设定 → 一般 → 自动更新」中保持开启）。
+
+> 脚本使用 `@grant none`，无管理器私有 API，两份管理器行为一致。若曾安装旧名称条目（如「ChatGPT 会话批量导出」），升级后如出现两个同名条目，请删除旧条目。
+
+## 功能概览
+
+- **双平台自动识别**：ChatGPT（`/backend-api/*`）与 Gemini（`batchexecute` 模板回放 + JSPB 稀疏字段解析）。
+- **顶部双主模式**：
+  - `导出对话`：Markdown / HTML / JSON / TXT，可含附件、模型输出文件、YAML 头、目录索引 `index.md`。
+  - `导出模型生成的文件`：只打包图片、PPT/PDF/文档、音视频、Deep Research 报告与可选上传附件，附 `文件清单.md` 与 `_export-report.json`。
+- **范围与筛选**：ChatGPT 支持按项目（真实 gizmo 列表）/ 按对话 / 全部；Gemini 支持全部对话 / 仅当前对话；支持日期、含归档、仅深度研究报告、按标题筛选、仅未导出（增量）。
+- **纯净 Deep Research 报告**：仅输出「标题 + 报告正文 + 来源」，剔除提问、研究计划与思考过程；优先读取已打开报告页 DOM 规避 RPC 占位链接；支持 MD / PDF / 批量 MD（ZIP）/ 批量 PDF（合并打印）。
+- **速度与可靠性**：并发 1–8 可调、429 自动退避重试、暂停/取消、失败清单与仅重试失败项；ZIP 使用原生 `CompressionStream` 本地打包。
+- **其他**：当前对话一键导出、内容预览、设置记忆、质量自检、面板位置与字号切换。
+
+## 界面设计
+
+遵循渐进披露与唯一主操作原则：常驻区仅保留主流程，日期/高级筛选、列表更多筛选、导出选项、界面设置按需展开；绿色仅用于「开始导出」主 CTA，右下角保留版本号与「检查更新」。
+
+## 目录结构
+
+| 路径 | 说明 |
+| --- | --- |
+| `ChatGPT会话批量导出.user.js` | 主用户脚本（可直接安装） |
+| `install.html` | 可下载的一键安装页（暴力猴 / 篡改猴通用，零依赖） |
+| `docs/README_项目交接文档.md` | 项目交接与技术核实文档（历史基线 v2.3.2，版本演进见 CHANGELOG） |
+| `docs/project_manifest.json` | 结构化项目清单 |
+| `docs/.env.example` | 发布环境变量模板（无真实凭据） |
+| `docs/CHANGELOG_开发迭代记录.md` | 按真实版本、时间与源码快照重建的 25 次迭代记录 |
+| `docs/对话历史记录.md` | 按真实时间整理的 39 条本对话用户需求与版本对照 |
+| `tools/publish_userscript.py` | 将脚本发布到自有服务器的示例脚本（全量环境变量配置） |
+| `examples/Caddyfile.userscript.example` | Caddy 静态路由与 CORS 示例 |
+| `examples/ChatGPT对话批量导出工具.html` | 早期离线原型（历史留存） |
+| `tests/` | Node 模拟回归测试与本地预览生成器 |
+
+## 本地验证
+
+```bash
+node --check ChatGPT会话批量导出.user.js
+node tests/cbe2_v248_ui_polish_test.js
+node tests/cbe2_v241_ui_test.js
+node tests/cbe2_v245_dr_test.js
+node tests/cbe2_v244_mode_test.js
+node tests/cbe2_v240_test.js
+python tests/cbe2_make_harness.py
+```
+
+测试使用零外部依赖的 DOM/fetch 模拟环境，覆盖界面精简与折叠交互、版本与检查更新、纯净 DR 报告、双主模式与 ChatGPT/Gemini 输出文件解析。
+
+## 公开部署与自动更新
+
+本仓库**公开授权，任何人都可以安装、分发、Fork 与部署这个脚本**。
+
+- **官方更新源**：脚本头部默认 `@updateURL` / `@downloadURL` 指向 `https://sine.yn.cn/userscript/cbe.user.js`，由作者的域名服务器以静态文件方式提供（`Cache-Control: no-cache, must-revalidate`、`Access-Control-Allow-Origin: *`）。任何安装者都无需配置即可自动获取后续版本；该端点只返回公开脚本源码，不含用户数据，也不需要登录或密钥。
+- **可下载自动安装页**：`install.html` 为独立零依赖单文件，部署在 `https://sine.yn.cn/userscript/install.html`。点击「一键安装脚本」由暴力猴 / 篡改猴拦截并弹出安装确认；点击「下载 .user.js 文件」可保存脚本离线导入。页面自动读取线上 `@version` 并显示当前版本。
+- **自己托管更新源**：Fork 后如需完全独立维护版本，把脚本头部的 `@updateURL` 与 `@downloadURL` 改成自己的地址即可；未改动则仍从官方地址接收更新。
+- **发布方法**：`examples/Caddyfile.userscript.example` 展示 `/userscript/*` 静态路由与 CORS 配置；`tools/publish_userscript.py` 读取环境变量上传并校验线上版本：
+
+```bash
+cp docs/.env.example .env   # 填写 ECS_HOST / ECS_USER / ECS_PASS（或 ECS_SSH_KEY）/ UPDATE_URL 等
+python tools/publish_userscript.py
+```
+
+> 发布脚本会自动读取仓库根目录 `.env`（也可直接 export 同名环境变量，环境变量优先）；默认上传 `ChatGPT会话批量导出.user.js` → `ECS_REMOTE_DIR/cbe.user.js` 与 `install.html`；`ECS_REMOTE_DIR` 默认 `/opt/openremote/userscripts`；仅在设置 `ECS_CADDYFILE` + `UPDATE_DOMAIN` 时尝试自动补齐 Caddy 路由。
+
+**隐私与安全边界**：自动更新仅拉取脚本源码；导出全程在用户浏览器本地完成，脚本直接使用页面已登录会话访问 ChatGPT / Gemini 同源接口，不经过任何第三方中转或上传对话内容。请不要把 `.env`、私钥、服务器密码或 Token 提交到仓库。
+
+## 版本历史与开发记录
+
+- [CHANGELOG.md](CHANGELOG.md)：按真实迭代时间、版本号与源码哈希重建的 25 次发布记录（v1.0.0 → v2.4.9），每次提交对应一个真实发布版本及其定稿源码。
+- [docs/CHANGELOG_开发迭代记录.md](docs/CHANGELOG_开发迭代记录.md)：同一份完整迭代记录的归档副本。
+- [docs/对话历史记录.md](docs/对话历史记录.md)：本对话全部 39 条真实需求与指令的时间线及版本对照。
+
+数据来源：本对话历史（49 条用户侧消息、1369 次工具调用）与本地文件历史备份（501 个快照条目，其中 325 份为主脚本逐次源码快照）。
