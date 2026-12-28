@@ -25,6 +25,7 @@
 | iter-14 | v2.3.1 | 2026-12-27 15:09:36 | `033ee871aa835016@v179` | 136407 | `aff5949a17a8` |
 | iter-15 | v2.3.2 | 2026-12-27 19:25:04 | `033ee871aa835016@v186` | 136750 | `158ad4925413` |
 | iter-16 | v2.4.0 | 2026-12-28 16:11:34 | `033ee871aa835016@v223` | 156348 | `bbab195f8f4b` |
+| iter-17 | v2.4.1 | 2026-12-28 16:27:19 | `033ee871aa835016@v232` | 159004 | `65eb25bfcb2a` |
 
 
 ## iter-01 · v1.0.0 — 直连已登录会话的 ChatGPT 批量导出首版
@@ -185,3 +186,13 @@
 - Gemini：解析候选 [12] 的 field 1/7/59/86 与 [30] DR 文档，支持 data URL 与 download_url
 - ZIP 路径与正文引用统一相对路径，修复 PPT 链接包裹与引用缺失
 - _export-report.json 增加 model_output_files 与 file_warnings
+
+
+## iter-17 · v2.4.1 — 入口按钮精简与左下角版本角标
+
+- 真实时间：2026-12-28 16:27:19 +0800
+- 源码快照：`033ee871aa835016@v232` · 159004 字节 · SHA256 `65eb25bfcb2a30681f560aa2d12fb702915a8f50a460ab3d35fb36a02c6f5cba`
+- 触发需求：按键名字还是导出，找一个小角落写版本号和检查更新按钮
+- FAB 文案回到「⇩ 导出」，移除入口与面板头的版本徽章
+- 新增低存在感左下角 #cornerBadge（版本号 + 检查更新）与 cmpSemver / checkScriptUpdate 三分支逻辑
+- Caddy /userscript/* 增加 Access-Control-Allow-Origin *，通过 admin API 热重载
