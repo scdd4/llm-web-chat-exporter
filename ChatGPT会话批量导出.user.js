@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         大模型网页端对话导出
 // @namespace    https://workbuddy.local/chatgpt-export
-// @version      2.4.2
-// @description  大模型网页端对话导出：自动识别 ChatGPT / Gemini，按项目或逐条批量导出对话为 Markdown / HTML / JSON / TXT，并导出模型输出文件（生成图片、PPT/PDF/文档、音视频）与附件；Gemini 额外支持 Deep Research 报告导出为 MD 与 PDF。支持当前对话一键导出、内容预览、增量导出、目录索引、设置记忆与质量自检。左下角显示版本号与检查更新入口。全程本地处理，零外部依赖。
+// @version      2.4.3
+// @description  大模型网页端对话导出：自动识别 ChatGPT / Gemini，按项目或逐条批量导出对话为 Markdown / HTML / JSON / TXT，并导出模型输出文件（生成图片、PPT/PDF/文档、音视频）与附件；Gemini 额外支持 Deep Research 报告导出为 MD 与 PDF。支持当前对话一键导出、内容预览、增量导出、目录索引、设置记忆与质量自检。面板右下角显示版本号与检查更新入口。全程本地处理，零外部依赖。
 // @author       Sine
 // @match        https://chatgpt.com/*
 // @match        https://chat.openai.com/*
@@ -19,7 +19,7 @@
 const PLATFORM = /gemini\.google\.com/i.test(location.hostname) ? 'gemini' : 'chatgpt';
 const PLATFORM_LABEL = PLATFORM === 'gemini' ? 'Gemini' : 'ChatGPT';
 const TAG = '[大模型网页端对话导出]';
-const CBE_VERSION = '2.4.2';
+const CBE_VERSION = '2.4.3';
 const UPDATE_URL = 'https://sine.yn.cn/userscript/cbe.user.js';
 const FENCE = String.fromCharCode(96).repeat(3);
 const STORE_PREFIX = 'cbe2:detail:';
@@ -1683,7 +1683,7 @@ input[type=checkbox]{width:16px;height:16px;accent-color:#4f8cff;cursor:pointer}
 .item .i{color:#a9b6cc;font-size:.8em;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tag{display:inline-block;background:#29364c;color:#b9d0ff;border-radius:4px;padding:0 6px;margin-left:6px;font-size:.92em}
 #foot{padding:14px 18px;border-top:1px solid #3b475c;background:#19202c;display:flex;flex-direction:column;gap:11px}
-#status{font-size:.86em;color:#b6c2d6;min-height:20px;line-height:1.45}#status.err{color:#ff8c8c}#status.ok{color:#6ee7a8}#status.warn{color:#fcd34d}
+#status{flex:1;min-width:150px;font-size:.86em;color:#b6c2d6;min-height:20px;line-height:1.45}#status.err{color:#ff8c8c}#status.ok{color:#6ee7a8}#status.warn{color:#fcd34d}
 #bar{height:6px;background:#2b3547;border-radius:99px;overflow:hidden;display:none}#bar>i{display:block;height:100%;width:0;background:#3b82f6;transition:width .2s}
 ::-webkit-scrollbar{width:9px}::-webkit-scrollbar-thumb{background:#46536b;border-radius:5px}
 /* 强制所有原生控件与下拉项使用浅色文字，避免出现黑字 */
@@ -1698,7 +1698,7 @@ input::placeholder{color:#b6c2d6;opacity:1}
 input[type=date]::-webkit-datetime-edit{color:#f2f5fa}
 input[type=date]::-webkit-calendar-picker-indicator{filter:invert(1);opacity:.85;cursor:pointer}
 /* WCAG 2.2: 2.4.7 焦点可见 / 2.5.8 目标尺寸 / 1.4.3 对比度 */
-:where(#panel,#fab,#cornerBadge) :where(button,input,select,label,.item):focus-visible{outline:2px solid #8ab4ff;outline-offset:2px;box-shadow:0 0 0 4px rgba(138,180,255,.18)}
+:where(#panel,#fab) :where(button,input,select,label,.item):focus-visible{outline:2px solid #8ab4ff;outline-offset:2px;box-shadow:0 0 0 4px rgba(138,180,255,.18)}
 button.sm,#fontBtn,#close{min-height:28px}
 button:disabled{opacity:.62}
 header{cursor:move;user-select:none}
@@ -1723,13 +1723,13 @@ header button{cursor:pointer}
 #moreList{display:block;width:100%;margin-top:8px}
 #moreList[hidden]{display:none}
 .plat{background:#2563eb;color:#fff;border-radius:99px;padding:2px 10px;font-size:.78em;font-weight:700}
-/* 小角落版本角标：低存在感、不遮挡对话与输入框 */
-#cornerBadge{position:fixed;left:10px;bottom:8px;z-index:2147483050;display:inline-flex;align-items:center;gap:5px;background:rgba(21,27,38,.76);border:1px solid rgba(90,108,138,.55);border-radius:99px;padding:2px 7px;font-size:.72em;line-height:1.5;color:#cbd7ea;opacity:.62;transition:opacity .15s;backdrop-filter:blur(4px)}
-#cornerBadge:hover,#cornerBadge:focus-within{opacity:1}
-#cornerBadge .cv{font-weight:700;color:#9af0cc;white-space:nowrap}
-#cornerBadge button{border:0;background:transparent;color:#b9d0ff;padding:1px 5px;font-size:.95em;min-height:20px;border-radius:99px;white-space:nowrap}
-#cornerBadge button:hover:not(:disabled){background:rgba(79,140,255,.2);color:#fff}
-#cornerBadge button:disabled{opacity:.55;cursor:wait}
+/* 面板右下角版本与检查更新：与状态行同排，低存在感 */
+#footMeta{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#footBadge{display:inline-flex;align-items:center;gap:6px;flex:0 0 auto;margin-left:auto;color:#a9b6cc;font-size:.76em;white-space:nowrap}
+#footBadge .fv{font-weight:700;color:#9af0cc}
+#footBadge button{border:1px solid #3b475c;background:transparent;color:#b9d0ff;padding:2px 8px;font-size:1em;min-height:22px;border-radius:6px;white-space:nowrap}
+#footBadge button:hover:not(:disabled){border-color:#6ca0ff;background:rgba(79,140,255,.16);color:#fff}
+#footBadge button:disabled{opacity:.55;cursor:wait}
 #drBox{display:flex;flex-direction:column;gap:8px;background:#10231e;border:1px solid #2f6b58;border-radius:9px;padding:10px 12px}
 #drBox .drt{color:#9af0cc;font-weight:700}
 #drStatus{font-size:.84em;color:#cbd7ea}
@@ -1836,7 +1836,7 @@ button.onFilter{background:#2563eb;border-color:#2563eb;color:#fff}
     <div id="confirmBar" role="alert"><span id="confirmText"></span><span style="flex:1"></span><button class="sm ghost" id="confirmNo">返回调整</button><button class="sm primary" id="confirmYes">确认导出</button></div>
     <div id="progRow"><span id="progText"></span><div id="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div></div>
     <div id="failBox"><div class="fh"><b>部分对话导出失败</b><span id="failSummary"></span><span style="flex:1"></span><button class="sm" id="retryFail">仅重试失败项</button><button class="sm ghost" id="failClose">收起</button></div><div id="failList"></div></div>
-    <div id="status" role="status" aria-live="polite" aria-atomic="true">已识别当前站点，点击「扫描会话」加载对话列表。</div>
+    <div class="row" id="footMeta"><div id="status" role="status" aria-live="polite" aria-atomic="true">已识别当前站点，点击「扫描会话」加载对话列表。</div><span id="footBadge" title="大模型网页端对话导出 v${CBE_VERSION}"><span class="fv">v${CBE_VERSION}</span><button id="checkUpdate" title="从更新地址检查是否有新版本" aria-label="检查脚本更新">检查更新</button></span></div>
   </div>
 </div>
 <div id="preview" hidden role="dialog" aria-modal="true" aria-labelledby="prevTitle">
@@ -1845,8 +1845,7 @@ button.onFilter{background:#2563eb;border-color:#2563eb;color:#fff}
     <pre id="prevBody"></pre>
   </div>
 </div>
-<div id="toast" role="status" aria-live="polite"></div>
-<div id="cornerBadge" title="大模型网页端对话导出 v${CBE_VERSION}"><span class="cv">v${CBE_VERSION}</span><button id="checkUpdate" title="从更新地址检查是否有新版本" aria-label="检查脚本更新">检查更新</button></div>`);
+<div id="toast" role="status" aria-live="polite"></div>`);
 /* 挂载加固：document-start 时 body 尚未创建，且站点首屏渲染可能替换容器 */
 function ensureMounted() {
   const parent = document.body || document.documentElement;
@@ -1870,7 +1869,7 @@ function toast(msg, ms = 3600) {
 function showHintOnce() {
   if (storeGet('cbe2:hint')) return;
   storeSet('cbe2:hint', '1');
-  toast('入口：页面顶部正中绿色「⇩ 导出」按钮；Alt+Shift+E 可快速开关面板，左下角可查看版本与检查更新', 5000);
+  toast('入口：页面顶部正中绿色「⇩ 导出」按钮；Alt+Shift+E 可快速开关面板，面板右下角可查看版本与检查更新', 5000);
 }
 const setProgress = (p, text = '') => {
   const on = p >= 0;
@@ -2055,7 +2054,7 @@ async function checkScriptUpdate() {
     const m = (await r.text()).match(/^\s*\/\/\s*@version\s+(\S+)/m);
     if (!m) throw new Error('未找到版本号');
     const remote = m[1].trim();
-    $('cornerBadge').title = `大模型网页端对话导出 v${CBE_VERSION}（线上 v${remote}）`;
+    $('footBadge').title = `大模型网页端对话导出 v${CBE_VERSION}（线上 v${remote}）`;
     if (cmpSemver(remote, CBE_VERSION) > 0) {
       toast(`发现新版本 v${remote}（当前 v${CBE_VERSION}），已打开更新地址，请在暴力猴中确认安装`, 6000);
       openUpdate();
