@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         大模型网页端对话导出
 // @namespace    https://workbuddy.local/chatgpt-export
-// @version      2.3.2
-// @description  大模型网页端对话导出：自动识别 ChatGPT / Gemini，按项目或逐条批量导出对话为 Markdown / HTML / JSON / TXT；Gemini 额外支持 Deep Research 报告导出为 MD 与 PDF。支持当前对话一键导出、内容预览、增量导出、目录索引、设置记忆与质量自检。全程本地处理，零外部依赖。
+// @version      2.4.0
+// @description  大模型网页端对话导出：自动识别 ChatGPT / Gemini，按项目或逐条批量导出对话为 Markdown / HTML / JSON / TXT，并导出模型输出文件（生成图片、PPT/PDF/文档、音视频）与附件；Gemini 额外支持 Deep Research 报告导出为 MD 与 PDF。支持当前对话一键导出、内容预览、增量导出、目录索引、设置记忆与质量自检。全程本地处理，零外部依赖。
 // @author       WorkBuddy
 // @match        https://chatgpt.com/*
 // @match        https://chat.openai.com/*
@@ -19,7 +19,7 @@
 const PLATFORM = /gemini\.google\.com/i.test(location.hostname) ? 'gemini' : 'chatgpt';
 const PLATFORM_LABEL = PLATFORM === 'gemini' ? 'Gemini' : 'ChatGPT';
 const TAG = '[大模型网页端对话导出]';
-const CBE_VERSION = '2.3.2';
+const CBE_VERSION = '2.4.0';
 const FENCE = String.fromCharCode(96).repeat(3);
 const STORE_PREFIX = 'cbe2:detail:';
 const state = {
@@ -33,7 +33,8 @@ const state = {
   zipFiles: [], merged: null, failures: [], doneCount: 0, totalCount: 0,
   fontStep: 0, listLimit: 100, sortBy: 'updated_desc',
   startTime: 0, lastRun: null, retryIds: null, drag: null, dock: 'left',
-  drReport: null, onlyUndone: false, doneIds: new Set(), scannedOnce: false, previewId: null
+  drReport: null, onlyUndone: false, doneIds: new Set(), scannedOnce: false, previewId: null,
+  genFileCount: 0, fileWarnings: []
 };
 const FONT_SIZES = [15, 17, 19];
 
@@ -146,6 +147,90 @@ function dl(blob, name) {
   a.href = URL.createObjectURL(blob); a.download = name;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+/* ---------- 模型输出文件通用工具 ---------- */
+const MIME_EXT = {
+  'image/png': '.png', 'image/jpeg': '.jpg', 'image/jpg': '.jpg', 'image/gif': '.gif',
+  'image/webp': '.webp', 'image/svg+xml': '.svg', 'image/bmp': '.bmp', 'image/avif': '.avif',
+  'application/pdf': '.pdf', 'application/vnd.ms-powerpoint': '.ppt',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation': '.pptx',
+  'application/msword': '.doc', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document': '.docx',
+  'application/vnd.ms-excel': '.xls', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': '.xlsx',
+  'text/csv': '.csv', 'text/plain': '.txt', 'text/markdown': '.md', 'application/json': '.json',
+  'application/zip': '.zip', 'audio/mpeg': '.mp3', 'audio/mp4': '.m4a', 'audio/wav': '.wav',
+  'audio/webm': '.webm', 'video/mp4': '.mp4', 'video/webm': '.webm', 'video/quicktime': '.mov'
+};
+const extFromMime = (mime, name = '') => {
+  const m = String(mime || '').split(';')[0].trim().toLowerCase();
+  if (MIME_EXT[m]) return MIME_EXT[m];
+  const dot = String(name || '').lastIndexOf('.');
+  if (dot > 0 && /^\.[a-z0-9]{1,8}$/i.test(String(name).slice(dot))) return String(name).slice(dot);
+  if (m.startsWith('image/')) return '.' + (m.slice(6).replace(/[^a-z0-9]/g, '') || 'png');
+  if (m.startsWith('audio/')) return '.' + (m.slice(6).replace(/[^a-z0-9]/g, '') || 'mp3');
+  if (m.startsWith('video/')) return '.' + (m.slice(6).replace(/[^a-z0-9]/g, '') || 'mp4');
+  return '';
+};
+const isImageExt = name => /\.(png|jpe?g|gif|webp|svg|bmp|avif)$/i.test(String(name || ''));
+const mdFileRef = (name, dir) => {
+  const p = dir ? `${dir.replace(/\/$/, '')}/${name}` : name;
+  return isImageExt(name) ? `![图片](<${p}>)` : `[文件：${name}](<${p}>)`;
+};
+function fileNameFromDisposition(cd) {
+  if (!cd) return '';
+  const u = cd.match(/filename\*\s*=\s*(?:UTF-8|utf-8)''([^;]+)/i);
+  if (u) { try { return decodeURIComponent(u[1].trim().replace(/^["']|["']$/g, '')); } catch {} }
+  const m = cd.match(/filename\s*=\s*("[^"]+"|[^;]+)/i);
+  return m ? m[1].trim().replace(/^["']|["']$/g, '') : '';
+}
+function decodeDataUrl(u) {
+  const m = String(u || '').match(/^data:([^;,]*)(;base64)?,([\s\S]*)$/);
+  if (!m) return null;
+  const mime = m[1] || '', data = m[3];
+  try {
+    const str = m[2] ? atob(data.replace(/\s+/g, '')) : decodeURIComponent(data);
+    const bytes = new Uint8Array(str.length);
+    for (let i = 0; i < str.length; i++) bytes[i] = str.charCodeAt(i);
+    return { bytes, mime };
+  } catch { return null; }
+}
+async function fetchBinary(url, hint = {}) {
+  const d = decodeDataUrl(url);
+  if (d) return { ...d, name: hint.name || '' };
+  const doFetch = (GEMINI.origFetch || fetch);
+  let resp = await doFetch(url, { credentials: 'include' });
+  if (!resp.ok) {
+    /* Gemini 生成图片默认给 1024px 预览，可尝试请求 2048px 原图 */
+    if (resp.status === 400 && !/=s2048-rj/.test(url)) {
+      const u2 = /(=s\d+-rj)/.test(url) ? url.replace(/=s\d+-rj/, '=s2048-rj') : url + '=s2048-rj';
+      const r2 = await doFetch(u2, { credentials: 'include' });
+      if (r2.ok) resp = r2;
+    }
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+  }
+  const ct = resp.headers.get('content-type') || '';
+  if (/application\/json/i.test(ct)) {
+    const j = await resp.json();
+    const next = j.download_url || j.url;
+    if (typeof next === 'string' && /^https?:\/\//i.test(next)) {
+      const fr = await doFetch(next, { credentials: 'include' });
+      if (!fr.ok) throw new Error(`下载链接 HTTP ${fr.status}`);
+      const bytes = new Uint8Array(await fr.arrayBuffer());
+      if (!bytes.length) throw new Error('下载文件为空');
+      return { bytes, mime: fr.headers.get('content-type') || hint.mime || '', name: fileNameFromDisposition(fr.headers.get('content-disposition')) || hint.name || '' };
+    }
+    throw new Error('下载接口未返回有效文件地址');
+  }
+  if (/text\/html/i.test(ct)) throw new Error('响应为 HTML 页面（链接可能已过期）');
+  const bytes = new Uint8Array(await resp.arrayBuffer());
+  if (!bytes.length) throw new Error('下载文件为空');
+  return { bytes, mime: ct || hint.mime || '', name: fileNameFromDisposition(resp.headers.get('content-disposition')) || hint.name || '' };
+}
+function genFileName(item, idx, used) {
+  const raw = safeName(item.name || `output_${idx + 1}`);
+  const ext = extFromMime(item.mime, raw);
+  let name = ext && !new RegExp(ext.replace('.', '\\.') + '$', 'i').test(raw) ? raw + ext : raw;
+  if (!name || name === 'untitled') name = `output_${idx + 1}${ext || '.bin'}`;
+  return uniquePath(name, used);
 }
 /* ---------- Trusted Types 兼容（Gemini 强制 require-trusted-types-for 'script'） ---------- */
 let ttPolicy = null;
@@ -434,47 +519,91 @@ async function fetchDetail(id) {
 }
 async function fetchAttachment(fileId) {
   const r = await api(`/backend-api/files/${encodeURIComponent(fileId)}/download`, {}, 2);
-  if (!r.ok) return null;
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
   const ct = r.headers.get('content-type') || '';
-  if (ct.includes('json')) {
+  const cd = r.headers.get('content-disposition') || '';
+  if (/application\/json/i.test(ct)) {
     const j = await r.json();
-    if (!j.download_url) return null;
-    const fr = await fetch(j.download_url);
-    return fr.ok ? new Uint8Array(await fr.arrayBuffer()) : null;
+    const next = j.download_url || j.url;
+    if (!next || !/^https?:\/\//i.test(next)) throw new Error('下载接口未返回有效文件地址');
+    const fr = await (GEMINI.origFetch || fetch)(next, { credentials: 'include' });
+    if (!fr.ok) throw new Error(`下载链接 HTTP ${fr.status}`);
+    const bytes = new Uint8Array(await fr.arrayBuffer());
+    if (!bytes.length) throw new Error('下载文件为空');
+    return { bytes, mime: fr.headers.get('content-type') || '', name: fileNameFromDisposition(fr.headers.get('content-disposition')) };
   }
-  return new Uint8Array(await r.arrayBuffer());
+  const bytes = new Uint8Array(await r.arrayBuffer());
+  if (!bytes.length) throw new Error('下载文件为空');
+  return { bytes, mime: ct, name: fileNameFromDisposition(cd) };
 }
 
 /* ---------- 对话解析与格式化 ---------- */
-function extractContent(content, attMap, attPrefix = 'attachments/') {
+const fidOfPart = p => {
+  const ptr = p?.image_asset_pointer?.asset_pointer || p?.asset_pointer || '';
+  if (/^(file-service:\/\/|file-)/.test(String(ptr))) return String(ptr).replace(/^file-service:\/\//, '').split('/').pop();
+  if (p?.file_id && !/^https?:/i.test(p.file_id)) return String(p.file_id);
+  return '';
+};
+function applyGenRefs(text, genMap, genDir, sandboxMap) {
+  if (!text || (!genMap?.size && !sandboxMap?.size)) return text;
+  let out = String(text);
+  const lookup = name => {
+    const k = String(name || '').toLowerCase();
+    if (sandboxMap?.has(k)) return sandboxMap.get(k);
+    for (const v of (genMap?.values() || [])) {
+      const vn = v.toLowerCase().replace(/^.*\//, '');
+      if (vn === k) return v;
+      try { if (decodeURIComponent(vn) === k) return v; } catch {}
+    }
+    return '';
+  };
+  out = out.replace(/\[([^\]]*)\]\(sandbox:[^)]*\/([^/)]+)\)/g, (m, label, raw) => {
+    let fn = raw; try { fn = decodeURIComponent(raw); } catch {}
+    const ref = lookup(fn);
+    return ref ? `[文件：${fn}](${ref.includes(' ') ? '<' + ref + '>' : ref})` : m;
+  });
+  out = out.replace(/sandbox:\/mnt\/data\/([^)\s"']+)/g, (m, raw) => {
+    let fn = raw; try { fn = decodeURIComponent(raw); } catch {}
+    const ref = lookup(fn);
+    if (!ref) return m;
+    const dir = genDir ? genDir.replace(/\/$/, '') : '';
+    const rel = ref.slice(dir.length).replace(/^\//, '');
+    return mdFileRef(rel, dir);
+  });
+  return out;
+}
+function extractContent(content, attMap, attPrefix = 'attachments/', genMap = null, genDir = '', sandboxMap = null) {
   if (!content) return '';
-  if (typeof content === 'string') return cleanText(content);
+  if (typeof content === 'string') return applyGenRefs(cleanText(content), genMap, genDir, sandboxMap);
   const ct = content.content_type || content.type || '';
   if (ct === 'thoughts' || ct === 'reasoning_recap' || ct === 'tool_uses' ||
       ct === 'tether_browsing_display' || ct === 'browsing') return '';
   const parts = content.parts;
-  if (ct === 'text' && Array.isArray(parts)) return cleanText(parts.map(p => typeof p === 'string' ? p : (p?.text || '')).join(''));
+  if (ct === 'text' && Array.isArray(parts)) return applyGenRefs(cleanText(parts.map(p => typeof p === 'string' ? p : (p?.text || '')).join('')), genMap, genDir, sandboxMap);
   if (ct === 'multimodal_text' && Array.isArray(parts)) {
     return cleanText(parts.map(p => {
-      if (typeof p === 'string') return p;
+      if (typeof p === 'string') return applyGenRefs(p, genMap, genDir, sandboxMap);
       if (p?.content_type === 'audio_transcription') return p.text || '';
-      if (p?.content_type === 'image_asset_pointer' || p?.asset_pointer) {
-        const fid = (p.asset_pointer || '').split('/').pop();
+      if (p?.content_type === 'image_asset_pointer' || p?.asset_pointer || p?.image_asset_pointer) {
+        const fid = fidOfPart(p);
+        const gHit = genMap?.get(fid);
+        if (gHit) return mdFileRef(gHit.slice((genDir || '').length).replace(/^\//, ''), genDir);
         const hit = attMap?.get(fid);
         return hit ? `![图片](<${attPrefix}${hit}>)` : `[图片: ${fid || 'asset'}]`;
       }
-      return p?.text || (p?.content_type ? `[${p.content_type}]` : '');
+      return applyGenRefs(p?.text || (p?.content_type ? `[${p.content_type}]` : ''), genMap, genDir, sandboxMap);
     }).filter(Boolean).join('\n'));
   }
   if (ct === 'code') return `${FENCE}${content.language || ''}\n${content.text || ''}\n${FENCE}`;
-  if (ct === 'execution_output') return `${FENCE}\n${content.text || ''}\n${FENCE}`;
-  if (Array.isArray(parts)) return cleanText(parts.map(p => typeof p === 'string' ? p : (p?.text || '')).join(''));
-  return cleanText(typeof content.text === 'string' ? content.text : '');
+  if (ct === 'execution_output') return applyGenRefs(`${FENCE}\n${content.text || ''}\n${FENCE}`, genMap, genDir, sandboxMap);
+  if (Array.isArray(parts)) return applyGenRefs(cleanText(parts.map(p => typeof p === 'string' ? p : (p?.text || '')).join('')), genMap, genDir, sandboxMap);
+  return applyGenRefs(cleanText(typeof content.text === 'string' ? content.text : ''), genMap, genDir, sandboxMap);
 }
-function parseDetail(detail, meta, attMap, attPrefix) {
+/* 主线节点链（current_node 回溯；缺失时按叶子时间与深度推断） */
+function conversationChain(detail) {
   const mapping = detail.mapping || {};
   const ids = Object.keys(mapping);
-  if (!ids.length) return null;
+  if (!ids.length) return { chain: [], branchInferred: false };
   let start = detail.current_node, branchInferred = false;
   if (!start || !mapping[start]) {
     branchInferred = true;
@@ -496,6 +625,11 @@ function parseDetail(detail, meta, attMap, attPrefix) {
   let cur = start;
   while (cur && mapping[cur] && !seen.has(cur)) { seen.add(cur); chain.push(mapping[cur]); cur = mapping[cur].parent; }
   chain.reverse();
+  return { chain, branchInferred };
+}
+function parseDetail(detail, meta, attMap, attPrefix, genMap = null, genDir = '', sandboxMap = null, chainArg = null, nodeGenRefs = null) {
+  const { chain: inferredChain, branchInferred } = chainArg || conversationChain(detail);
+  const chain = inferredChain;
   const messages = [];
   let model = '';
   for (const node of chain) {
@@ -505,7 +639,12 @@ function parseDetail(detail, meta, attMap, attPrefix) {
     const role = m.author?.role || 'unknown';
     if (role !== 'user' && role !== 'assistant') continue;
     if (m.recipient && m.recipient !== 'all' && m.recipient !== 'canvas:' && !String(m.recipient).startsWith('tool_')) continue;
-    const text = extractContent(m.content, attMap, attPrefix).trim();
+    let text = extractContent(m.content, attMap, attPrefix, genMap, genDir, sandboxMap).trim();
+    if (role === 'assistant' && nodeGenRefs) {
+      const dir = (genDir || '').replace(/\/$/, '');
+      const refs = (nodeGenRefs.get(node.id) || []).filter(r => !text.includes(mdFileRef(r.slice(dir.length).replace(/^\//, ''), dir)));
+      if (refs.length) text = [text, ...refs.map(r => mdFileRef(r.slice(dir.length).replace(/^\//, ''), dir))].filter(Boolean).join('\n\n');
+    }
     if (!text) continue;
     const md = m.metadata?.model_slug || m.metadata?.default_model_slug || '';
     if (!model && md) model = md;
@@ -518,6 +657,46 @@ function parseDetail(detail, meta, attMap, attPrefix) {
     update_time: meta.update_time || detail.update_time || '',
     model: model || '', project: meta._projectName || '', messages, branchInferred
   };
+}
+/* 模型输出文件（仅主线 assistant 节点）：生成图片、PPT/PDF 等沙箱文件、画布附件 */
+function collectGeneratedFiles(detail, chain) {
+  const list = [], seen = new Set();
+  const add = item => {
+    const key = item.fileId ? 'id:' + item.fileId : item.url ? 'url:' + item.url.replace(/=s\d+-rj$/, '') : 'sb:' + (item.sandboxName || item.name || '');
+    if (!key || seen.has(key)) return;
+    seen.add(key); list.push(item);
+  };
+  for (const node of (chain || [])) {
+    const addNode = item => add({ ...item, nodeId: node.id || '' });
+    const m = node?.message;
+    if (!m || m.author?.role !== 'assistant' || m.metadata?.is_visually_hidden_from_conversation) continue;
+    for (const a of (m.metadata?.attachments || [])) {
+      const id = a?.id && !/^https?:/i.test(a.id) ? String(a.id).replace(/^file-service:\/\//, '').split('/').pop() : '';
+      if (id) addNode({ fileId: id, keys: [a.id, id], name: a.name || a.file_name || '', mime: a.mime_type || '', kind: 'file' });
+      else if (a?.name && (a.url || a.download_url)) addNode({ url: a.url || a.download_url, name: a.name, mime: a.mime_type || '', kind: 'file' });
+    }
+    const content = m.content;
+    for (const p of (content?.parts || [])) {
+      if (typeof p === 'string') continue;
+      const fid = fidOfPart(p);
+      if (fid) {
+        const isImg = p?.content_type === 'image_asset_pointer' || !!p?.image_asset_pointer || /^image\//i.test(p?.mime_type || '');
+        addNode({ fileId: fid, keys: [p?.asset_pointer, p?.image_asset_pointer?.asset_pointer, p?.file_id, fid].filter(Boolean),
+          name: p?.name || p?.metadata?.name || '', mime: isImg ? (p?.mime_type || 'image/png') : (p?.mime_type || ''),
+          kind: isImg ? 'image' : 'file' });
+      } else if (p?.content_type === 'image_asset_pointer' && p?.image_asset_pointer) {
+        const u = p.image_asset_pointer.download_url || p.image_asset_pointer.url;
+        if (u) addNode({ url: u, name: '', mime: 'image/png', kind: 'image' });
+      }
+    }
+    const txt = (content?.content_type === 'execution_output' || content?.content_type === 'text')
+      ? (Array.isArray(content.parts) ? content.parts.filter(x => typeof x === 'string').join('') : (content.text || '')) : '';
+    for (const mm of txt.matchAll(/sandbox:\/mnt\/data\/([^)\s"']+)/g)) {
+      let name = mm[1]; try { name = decodeURIComponent(name); } catch {}
+      if (name) addNode({ sandboxName: name, name, kind: 'sandbox' });
+    }
+  }
+  return list;
 }
 function collectAttachments(detail) {
   const list = [], seen = new Set();
@@ -592,7 +771,10 @@ function mdToHtml(md) {
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
     .replace(/\*([^*]+)\*/g, '<em>$1</em>')
     .replace(/!\[([^\]]*)\]\((&lt;[^)]*?&gt;|[^)\s]+)\)/g, (_, alt, src) => `<img alt="${alt}" src="${src.replace(/^&lt;|&gt;$/g, '').replace(/&amp;/g, '&')}" style="max-width:100%">`)
-    .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+    .replace(/\[([^\]]+)\]\((&lt;[^)]*?&gt;|https?:\/\/[^)\s]+|(?:generated|attachments)\/[^)\s]+)\)/g, (_, label, href) => {
+      const h = href.replace(/^&lt;|&gt;$/g, '').replace(/&amp;/g, '&');
+      return `<a href="${esc(h)}"${/^https?:\/\//i.test(h) ? ' target="_blank" rel="noopener"' : ''}>${label}</a>`;
+    });
   const blocks = []; let buf = [], inList = false, inQuote = false, inTable = false;
   const flush = () => {
     if (inList) { blocks.push('</ul>'); inList = false; }
@@ -1029,14 +1211,40 @@ function gParseGeminiTurn(t) {
     const cg = gField(gNested(chosen, [12]), 43) || gField(chosen, 43);
     if (Array.isArray(cg) && cg.length) { const m = gCiteMap(cg); if (m.size) cites = [...m.values()]; }
   }
+  /* 模型输出媒体：与 gemini_webapi constants.Field 一致（rich content = candidate[12]）
+     field 1 网页图片、7 生成图片、59 视频、86 音频 */
+  const media = [];
+  if (chosen) {
+    const rich = gNested(chosen, [12]);
+    for (const w of (gField(rich, 1) || [])) {
+      const url = gNested(w, [0, 0, 0]);
+      if (typeof url === 'string' && /^https?:\/\//i.test(url))
+        media.push({ url, alt: typeof gNested(w, [0, 4]) === 'string' ? gNested(w, [0, 4]) : '', kind: 'image', fullSize: false });
+    }
+    const genImgs = gNested(gField(rich, 7), [0]);
+    if (Array.isArray(genImgs)) for (const g of genImgs) {
+      const url = gNested(g, [0, 3, 3]);
+      if (typeof url === 'string' && /^https?:\/\//i.test(url))
+        media.push({ url, alt: typeof gNested(g, [0, 3, 2]) === 'string' ? gNested(g, [0, 3, 2]) : '',
+          imageId: gNested(g, [1, 0]) || '', kind: 'image', fullSize: true });
+    }
+    const vUrls = gNested(gField(rich, 59), [0, 0, 0, 0, 7]);
+    if (Array.isArray(vUrls) && typeof vUrls[1] === 'string' && /^https?:\/\//i.test(vUrls[1]))
+      media.push({ url: vUrls[1], thumb: typeof vUrls[0] === 'string' ? vUrls[0] : '', kind: 'video', mime: 'video/mp4' });
+    const md = gField(rich, 86);
+    const mp3 = gNested(md, [0, 1, 7]), mp4 = gNested(md, [1, 1, 7]);
+    const au = (Array.isArray(mp3) && typeof mp3[1] === 'string') ? mp3[1]
+      : (Array.isArray(mp4) && typeof mp4[1] === 'string' ? mp4[1] : '');
+    if (/^https?:\/\//i.test(au)) media.push({ url: au, kind: 'audio', mime: Array.isArray(mp3) && mp3[1] === au ? 'audio/mpeg' : 'video/mp4' });
+  }
   const tsPair = Array.isArray(t[4]) && t[4].length >= 2 && typeof t[4][0] === 'number' ? t[4] : null;
   const block = {
     userText: typeof prompt === 'string' ? prompt : '',
     assistantText: doc && doc.content ? doc.content : text,
     noticeText: text, thoughtsText: thought || null, tsPair,
-    drDocs: doc ? [doc] : [], cites
+    drDocs: doc ? [doc] : [], cites, media
   };
-  if (!block.userText && !block.assistantText && !block.thoughtsText) return null;
+  if (!block.userText && !block.assistantText && !block.thoughtsText && !media.length) return null;
   return block;
 }
 async function geminiFetchConversation(id) {
@@ -1088,28 +1296,44 @@ async function geminiFetchConversation(id) {
   try { sessionStorage.setItem(ck, JSON.stringify(out)); } catch {}
   return out;
 }
-function geminiToConversation(detail, meta = {}) {
+function geminiToConversation(detail, meta = {}, genMap = null, genDir = '') {
   const docs = detail.drDocs || [];
   const bestDoc = docs.slice().sort((a, b) => (b.content || '').length - (a.content || '').length)[0];
   let title = meta.title || '';
   if ((!title || /^(Gemini 对话|未命名对话|当前对话)$/.test(title)) && bestDoc?.title) title = bestDoc.title;
   title = title || (bestDoc?.title || 'Gemini 对话');
   const messages = [];
-  for (const b of detail.blocks || []) {
+  const getGenRef = key => {
+    const hit = genMap?.get(key);
+    return hit ? mdFileRef(hit.slice((genDir || '').length).replace(/^\//, ''), genDir) : '';
+  };
+  (detail.blocks || []).forEach((b, bi) => {
     const ts = b.tsPair ? tsToMs(b.tsPair[0]) : (meta.update_time || 0);
     if (b.userText) messages.push({ role: 'user', text: cleanText(b.userText), time: ts, model: '' });
     if (b.thoughtsText) messages.push({ role: 'thought', text: cleanText(b.thoughtsText), time: ts, model: '' });
-    if (b.assistantText) {
-      let at = b.assistantText;
+    if (b.assistantText || (genMap && ((b.media && b.media.length) || (b.drDocs && b.drDocs.length)))) {
+      let at = b.assistantText || '';
       if (b.drDocs && b.drDocs.length) {
         const d = b.drDocs.slice().sort((x, y) => (y.content || '').length - (x.content || '').length)[0];
         if (d && d.content) at = gResolveDoc(d.content, d.sources).markdown;
       } else if (b.cites && b.cites.length && /\[cite:\s*[\d,\s]+\]/i.test(at)) {
         at = gResolveDoc(at, b.cites).markdown;
       }
-      messages.push({ role: 'assistant', text: cleanText(at), time: ts, model: 'Gemini' });
+      const refs = [];
+      if (genMap) {
+        for (const f of (b.media || [])) {
+          const ref = getGenRef(f.url) || getGenRef(String(f.url || '').replace(/=s\d+-rj$/, ''));
+          if (ref) refs.push(ref);
+        }
+        for (let di = 0; di < (b.drDocs || []).length; di++) {
+          const ref = getGenRef(`doc:${bi}:${di}`);
+          if (ref) refs.push(ref);
+        }
+      }
+      const body = [cleanText(at), ...refs].filter(Boolean).join('\n\n');
+      if (body) messages.push({ role: 'assistant', text: body, time: ts, model: 'Gemini' });
     }
-  }
+  });
   return {
     id: detail.id || meta.id, title,
     create_time: meta.create_time || 0, update_time: meta.update_time || 0,
@@ -1379,7 +1603,7 @@ async function drCollectSelected() {
     while (cursor < list.length) {
       const i = cursor++, meta = list[i];
       try {
-        const { conv } = await platformConversation(meta);
+        const { conv } = await platformConversation(meta, 'attachments/', 1, { attachments: false, genFiles: false });
         const r = drFromConversation(conv);
         if (!r) continue;
         out[i] = r;
@@ -1589,6 +1813,7 @@ button.onFilter{background:#2563eb;border-color:#2563eb;color:#fff}
       <span style="width:10px"></span>
       <label><input type="checkbox" id="frontmatter" checked> YAML 头</label>
       <label id="attLabel"><input type="checkbox" id="attachments" checked> 附件</label>
+      <label id="genLabel" title="导出模型生成的图片、PPT/PDF/文档、音视频等输出文件"><input type="checkbox" id="genFiles" checked> 模型输出文件</label>
     </div>
     <div class="row">
       <span class="lbl">打包</span>
@@ -1732,7 +1957,11 @@ function updateSummary() {
   const scope = PLATFORM === 'gemini'
     ? ($('gemScope').value === 'current' ? '当前对话' : '全部对话') + ($('drOnly').checked ? ' · 仅DR报告' : '')
     : { project: '按项目', conversation: '按对话', all: '全部' }[state.scopeMode];
-  setHTML($('summary'), `将导出 <b>${n}</b> 条对话 · ${esc(scope)} · ${esc(fmts)} · ${conc} 并发${PLATFORM === 'chatgpt' && $('attachments').checked ? ' · 含附件' : ''}`);
+  const extras = [
+    $('attachments').checked ? '含附件' : '',
+    $('genFiles').checked ? '含模型输出文件' : ''
+  ].filter(Boolean).join(' · ');
+  setHTML($('summary'), `将导出 <b>${n}</b> 条对话 · ${esc(scope)} · ${esc(fmts)} · ${conc} 并发${extras ? ' · ' + esc(extras) : ''}`);
   return n;
 }
 function updateListProjOptions() {
@@ -1827,6 +2056,7 @@ function savePrefs() {
     fmts: [...root.querySelectorAll('.fmt:checked')].map(e => e.value),
     pack: $('pack').value, concurrency: $('concurrency').value,
     frontmatter: $('frontmatter').checked, attachments: $('attachments').checked,
+    genFiles: $('genFiles').checked,
     sortBy: $('sortBy').value, fontStep: state.fontStep, dock: state.dock
   }));
 }
@@ -1838,6 +2068,7 @@ function loadPrefs() {
   if (p.concurrency) $('concurrency').value = p.concurrency;
   if (typeof p.frontmatter === 'boolean') $('frontmatter').checked = p.frontmatter;
   if (typeof p.attachments === 'boolean') $('attachments').checked = p.attachments;
+  if (typeof p.genFiles === 'boolean') $('genFiles').checked = p.genFiles;
   if (p.sortBy) { $('sortBy').value = p.sortBy; state.sortBy = p.sortBy; }
   if (Number.isInteger(p.fontStep)) {
     state.fontStep = ((p.fontStep % FONT_SIZES.length) + FONT_SIZES.length) % FONT_SIZES.length;
@@ -1848,7 +2079,7 @@ function loadPrefs() {
   const migrated = storeGet('cbe2:dockv2') === '1';
   applyDock(migrated ? (p.dock || storeGet('cbe2:dock') || 'toolbar') : 'toolbar');
   storeSet('cbe2:dockv2', '1');
-  root.querySelectorAll('.fmt,#pack,#concurrency,#frontmatter,#attachments,#sortBy')
+  root.querySelectorAll('.fmt,#pack,#concurrency,#frontmatter,#attachments,#genFiles,#sortBy')
     .forEach(el => el.addEventListener('change', savePrefs));
 }
 $('dockBtn').onclick = () => {
@@ -1883,6 +2114,7 @@ $('listProj').onchange = () => { resetPaging(); renderList(); };
 $('sortBy').onchange = () => { state.sortBy = $('sortBy').value; resetPaging(); renderList(); };
 $('concurrency').onchange = updateSummary;
 $('attachments').onchange = updateSummary;
+$('genFiles').onchange = updateSummary;
 root.querySelectorAll('.fmt').forEach(el => { el.onchange = updateSummary; });
 const selectAll = v => { visibleConversations().forEach(c => v ? state.selected.add(c.id) : state.selected.delete(c.id)); renderList(); };
 $('selAll').onclick = () => { const n = visibleConversations().length; selectAll(true); setStatus(`已选中当前筛选结果中的全部 ${n} 条对话`); };
@@ -1916,7 +2148,7 @@ async function previewConversation(id) {
   $('prevTitle').textContent = '预览：' + (meta.title || id);
   $('prevBody').textContent = '正在读取对话内容…';
   try {
-    const { conv } = await platformConversation(meta, 'attachments/', 1);
+    const { conv } = await platformConversation(meta, 'attachments/', 1, { attachments: false, genFiles: false });
     prevMd = renderFormat(conv, 'md', { frontmatter: $('frontmatter').checked, meta: true });
     prevTitle = conv.title || meta.title || id;
     $('prevTitle').textContent = '预览：' + prevTitle;
@@ -1980,24 +2212,104 @@ async function platformDetail(id) {
   }
   return fetchDetail(id);
 }
-async function platformConversation(meta, attPrefix, concurrency = 1) {
+function collectGeminiMedia(detail) {
+  const list = [], seen = new Set();
+  const keyOf = f => String(f.url || '').replace(/=s\d+-rj$/, '');
+  (detail.blocks || []).forEach((b, bi) => {
+    for (const f of (b.media || [])) {
+      const k = keyOf(f);
+      if (!k || seen.has(k)) continue;
+      seen.add(k);
+      list.push({ ...f, keys: [f.url, k] });
+    }
+    (b.drDocs || []).forEach((d, di) => {
+      if (!d || !d.content) return;
+      const k = `doc:${bi}:${di}`;
+      if (seen.has(k)) return;
+      seen.add(k);
+      list.push({ keys: [k], data: new TextEncoder().encode(d.content),
+        name: safeName(d.title || 'deep-research-report') + '.md', mime: 'text/markdown', kind: 'doc' });
+    });
+  });
+  return list;
+}
+async function platformConversation(meta, attPrefix, concurrency = 1, opt = {}) {
+  const wantAtt = opt.attachments !== undefined ? opt.attachments : !!($('attachments') && $('attachments').checked);
+  const wantGen = opt.genFiles !== undefined ? opt.genFiles : !!($('genFiles') && $('genFiles').checked);
+  const genPrefix = opt.genRefPrefix || 'generated/';
+  const attEntries = [], genEntries = [], attMap = new Map(), genMap = new Map(), sandboxMap = new Map();
+  const attUsed = new Set(), genUsed = new Set(), nodeGenRefs = new Map();
   if (PLATFORM === 'gemini') {
     const d = await geminiFetchConversation(meta.id);
-    return { conv: geminiToConversation(d, meta), attEntries: [] };
+    if (wantGen) {
+      const items = collectGeminiMedia(d);
+      for (let i = 0; i < items.length; i++) {
+        await checkPause();
+        const it = items[i];
+        try {
+          const bin = it.data != null
+            ? { bytes: it.data, mime: it.mime || '', name: it.name || '' }
+            : await fetchBinary(it.url, { mime: it.mime || '', name: (it.name || it.alt || '').slice(0, 40) });
+          const hint = bin.name || it.name || (it.kind === 'video' ? `video_${i + 1}.mp4`
+            : it.kind === 'audio' ? `audio_${i + 1}.mp3` : `${it.fullSize ? 'generated' : 'web'}_image_${i + 1}.png`);
+          const fname = genFileName({ name: hint, mime: bin.mime || it.mime }, i, genUsed);
+          const ref = genPrefix + fname;
+          genEntries.push({ name: fname, ref, data: bin.bytes, kind: it.kind });
+          for (const k of (it.keys || [])) genMap.set(k, ref);
+        } catch (e) {
+          state.fileWarnings.push({ id: meta.id, title: meta.title, name: it.name || it.url, reason: e.message });
+        }
+        if (concurrency > 1) await sleep((40 + Math.random() * 80) * state.backoff);
+        else await smartDelay('FILE');
+      }
+    }
+    return { conv: geminiToConversation(d, meta, wantGen ? genMap : null, genPrefix), attEntries, genEntries };
   }
   const detail = await fetchDetail(meta.id);
-  const atts = $('attachments').checked ? collectAttachments(detail) : [];
-  const attMap = new Map(), attEntries = [], attUsed = new Set();
+  const chainInfo = conversationChain(detail);
+  const atts = wantAtt ? collectAttachments(detail) : [];
   for (const a of atts) {
     await checkPause();
     const fname = uniquePath(safeName(a.name), attUsed);
-    const bytes = await fetchAttachment(a.id);
-    if (bytes) { attMap.set(a.id, fname); attEntries.push({ name: fname, data: bytes }); }
+    try {
+      const r = await fetchAttachment(a.id);
+      if (r && r.bytes) { attMap.set(a.id, fname); attEntries.push({ name: fname, ref: attPrefix + fname, data: r.bytes }); }
+    } catch (e) {
+      state.fileWarnings.push({ id: meta.id, title: meta.title, name: a.name || a.id, reason: e.message });
+    }
     if (concurrency > 1) await sleep((40 + Math.random() * 80) * state.backoff);
     else await smartDelay('FILE');
   }
-  const conv = parseDetail(detail, meta, attMap, attPrefix);
-  return { conv, attEntries };
+  if (wantGen) {
+    const items = collectGeneratedFiles(detail, chainInfo.chain);
+    for (let i = 0; i < items.length; i++) {
+      await checkPause();
+      const it = items[i];
+      if (!it.fileId && !it.url && it.kind === 'sandbox') continue;
+      try {
+        const bin = it.data != null
+          ? { bytes: it.data, mime: it.mime || '', name: it.name || '' }
+          : it.fileId ? await fetchAttachment(it.fileId)
+          : await fetchBinary(it.url, { mime: it.mime || '', name: (it.name || it.alt || '').slice(0, 40) });
+        const hint = bin.name || it.name || (it.kind === 'image' ? `generated_image_${i + 1}.png` : `output_${i + 1}`);
+        const fname = genFileName({ name: hint, mime: bin.mime || it.mime }, i, genUsed);
+        const ref = genPrefix + fname;
+        genEntries.push({ name: fname, ref, data: bin.bytes, kind: it.kind });
+        for (const k of (it.keys || [])) genMap.set(k, ref);
+        if (it.sandboxName) sandboxMap.set(String(it.sandboxName).toLowerCase(), ref);
+        if (it.nodeId) {
+          if (!nodeGenRefs.has(it.nodeId)) nodeGenRefs.set(it.nodeId, []);
+          nodeGenRefs.get(it.nodeId).push(ref);
+        }
+      } catch (e) {
+        state.fileWarnings.push({ id: meta.id, title: meta.title, name: it.name || it.fileId || it.url, reason: e.message });
+      }
+      if (concurrency > 1) await sleep((40 + Math.random() * 80) * state.backoff);
+      else await smartDelay('FILE');
+    }
+  }
+  const conv = parseDetail(detail, meta, attMap, attPrefix, genMap, genPrefix, sandboxMap, chainInfo, nodeGenRefs);
+  return { conv, attEntries, genEntries };
 }
 
 async function doScan(auto = false) {
@@ -2128,13 +2440,15 @@ async function doExport({ retry = false, confirmed = false, ids = null } = {}) {
   $('confirmBar').classList.remove('show');
   $('confirmText').textContent = '';
   $('failBox').classList.remove('show');
-  const opt = { frontmatter: $('frontmatter').checked, meta: true, attachments: $('attachments').checked };
+  const opt = { frontmatter: $('frontmatter').checked, meta: true,
+    attachments: $('attachments').checked, genFiles: $('genFiles').checked };
   const pack = $('pack').value;
   const concurrency = Math.max(1, Math.min(8, parseInt($('concurrency').value, 10) || 4));
   state.lastRun = { list, opt, pack, fmts };
   state.running = true; state.paused = false; state.cancelled = false; state.cancelArmed = false;
   state.backoff = 1; state.concurrencyCap = 99; state.startTime = Date.now();
-  state.zipFiles = []; state.merged = []; state.failures = []; state.qualityWarnings = []; state.doneCount = 0; state.totalCount = list.length;
+  state.zipFiles = []; state.merged = []; state.failures = []; state.qualityWarnings = [];
+  state.genFileCount = 0; state.fileWarnings = []; state.doneCount = 0; state.totalCount = list.length;
   $('start').disabled = true; $('pause').disabled = false; $('cancel').disabled = false;
   $('cancel').textContent = '取消';
   setProgress(0, `已处理 0/${list.length} · 准备中`);
@@ -2151,8 +2465,10 @@ async function doExport({ retry = false, confirmed = false, ids = null } = {}) {
           const proj = PLATFORM === 'gemini' ? 'Gemini 对话'
             : ((meta._projectName || '') ? safeName(meta._projectName) : '_No Project');
           const base = `${proj}/${safeName(meta.title || 'untitled')}_${meta.id.slice(0, 8)}`;
-          const { conv, attEntries } = await platformConversation(meta,
-            pack === 'files' ? `${base}/attachments/` : `${proj}/attachments/`, concurrency);
+          const attPrefix = pack === 'files' ? 'attachments/' : `attachments/${base}/`;
+          const genRefPrefix = pack === 'files' ? 'generated/' : `generated/${base}/`;
+          const { conv, attEntries, genEntries } = await platformConversation(meta, attPrefix, concurrency,
+            { genRefPrefix });
           if (!conv || !conv.messages.length) throw new Error('无可导出的消息节点');
           const files = [];
           if (pack === 'files') {
@@ -2164,7 +2480,7 @@ async function doExport({ retry = false, confirmed = false, ids = null } = {}) {
           const mdOut = files.find(f => f.name.endsWith('.md')) || { data: renderFormat(conv, 'md', opt) };
           const qw = qualityCheck(mdOut.data);
           if (qw.length) state.qualityWarnings.push({ id: meta.id, title: meta.title, issues: qw });
-          results[i] = { ok: true, conv, files, attEntries, proj, base };
+          results[i] = { ok: true, conv, files, attEntries, genEntries, proj, base };
         } catch (e) {
           if (e.message === '__CANCELLED__') throw e;
           results[i] = { ok: false };
@@ -2194,8 +2510,12 @@ async function doExport({ retry = false, confirmed = false, ids = null } = {}) {
           state.zipFiles.push({ name: actual, data: f.data });
           if (f.name.endsWith('.md')) r.mdFile = actual;
         }
-        for (const a of r.attEntries) state.zipFiles.push({ name: uniquePath(`${r.base}/attachments/${a.name}`, used), data: a.data });
-      } else state.merged.push({ conv: r.conv, attEntries: r.attEntries, proj: r.proj });
+        for (const a of r.attEntries) state.zipFiles.push({ name: uniquePath(`${r.base}/${a.ref}`, used), data: a.data });
+        for (const a of (r.genEntries || [])) {
+          state.zipFiles.push({ name: uniquePath(`${r.base}/${a.ref}`, used), data: a.data });
+          state.genFileCount++;
+        }
+      } else state.merged.push({ conv: r.conv, attEntries: r.attEntries, genEntries: r.genEntries || [], proj: r.proj, base: r.base });
       records.push({ ok: true, id: r.conv.id, title: r.conv.title, project: r.proj, file: r.mdFile || '' });
     }
     for (const f of state.failures) records.push({ ok: false, id: f.id, title: f.title, reason: f.reason });
@@ -2215,8 +2535,14 @@ async function doExport({ retry = false, confirmed = false, ids = null } = {}) {
         } else content = items.map(c => renderFormat(c, f, opt)).join('\n\n' + '='.repeat(60) + '\n\n');
         state.zipFiles.push({ name: uniquePath(`${PLATFORM}-export-${stamp}.${ext}`, usedM), data: content });
       }
-      if (opt.attachments) for (const { attEntries, proj } of state.merged) {
-        for (const a of attEntries) state.zipFiles.push({ name: uniquePath(`${proj}/attachments/${a.name}`, usedM), data: a.data });
+      if (opt.attachments) for (const { attEntries } of state.merged) {
+        for (const a of attEntries) state.zipFiles.push({ name: uniquePath(a.ref, usedM), data: a.data });
+      }
+      if (opt.genFiles) for (const { genEntries } of state.merged) {
+        for (const a of genEntries) {
+          state.zipFiles.push({ name: uniquePath(a.ref, usedM), data: a.data });
+          state.genFileCount++;
+        }
       }
     }
     if (pack === 'merged' && fmts.includes('md')) {
@@ -2231,7 +2557,8 @@ async function doExport({ retry = false, confirmed = false, ids = null } = {}) {
         exported_at: new Date().toISOString(), duration_sec: durationSec, total: state.totalCount,
         succeeded: state.totalCount - state.failures.length, failed: state.failures.length,
         formats: fmts, projects: state.projects, failures: state.failures,
-        quality_warnings: state.qualityWarnings
+        quality_warnings: state.qualityWarnings,
+        model_output_files: state.genFileCount, file_warnings: state.fileWarnings
       }, null, 2)
     });
     const blob = await createZip(state.zipFiles);
@@ -2246,7 +2573,9 @@ async function doExport({ retry = false, confirmed = false, ids = null } = {}) {
       $('failBox').classList.add('show');
     } else { state.retryIds = null; $('failBox').classList.remove('show'); }
     const qTxt = state.qualityWarnings.length ? `，${state.qualityWarnings.length} 条内容有质量提示（详见 _export-report.json）` : '';
-    setStatus(`导出完成：${state.totalCount - state.failures.length}/${state.totalCount} 条 · ${durationSec} 秒 · ZIP ${(blob.size / 1048576).toFixed(2)} MB${state.failures.length ? `，${state.failures.length} 条失败可点「仅重试失败项」` : ''}${qTxt}`, state.failures.length ? 'warn' : 'ok');
+    const fTxt = state.genFileCount ? `，含 ${state.genFileCount} 个模型输出文件` : '';
+    const wTxt = state.fileWarnings.length ? `，${state.fileWarnings.length} 个文件下载失败（详见 _export-report.json）` : '';
+    setStatus(`导出完成：${state.totalCount - state.failures.length}/${state.totalCount} 条 · ${durationSec} 秒 · ZIP ${(blob.size / 1048576).toFixed(2)} MB${fTxt}${wTxt}${state.failures.length ? `，${state.failures.length} 条失败可点「仅重试失败项」` : ''}${qTxt}`, (state.failures.length || state.fileWarnings.length) ? 'warn' : 'ok');
   } catch (e) {
     setStatus(e.message === '__CANCELLED__' ? '已取消导出（未生成 ZIP，已完成的对话未打包）' : '导出失败：' + e.message, 'err');
   } finally {
@@ -2272,7 +2601,8 @@ async function drDetect(quiet = false) {
   let rep = null;
   if (cid) {
     try {
-      const { conv } = await platformConversation({ id: cid, title: (state.metaCache.get(cid) || {}).title || '' });
+      const { conv } = await platformConversation({ id: cid, title: (state.metaCache.get(cid) || {}).title || '' },
+        'attachments/', 1, { attachments: false, genFiles: false });
       if (drIsReportConv(conv)) rep = drFromConversation(conv);
       const cached = state.metaCache.get(cid);
       if (cached && rep) cached._dr = true;
@@ -2413,11 +2743,14 @@ document.addEventListener('keydown', e => {
 
 window.__CBE2__ = {
   PLATFORM, parseDetail, renderFormat, createZip, collectAttachments, extractContent, cleanText,
+  conversationChain, collectGeneratedFiles, collectGeminiMedia, fetchAttachment, fetchBinary,
+  genFileName, mdFileRef, applyGenRefs, extFromMime, decodeDataUrl, platformConversation,
   geminiDecode, geminiExtractBlocks, geminiToConversation, geminiFetchConversation, geminiListConversations, geminiCall, gResolveDoc,
   gField, gFindTurns, gParseGeminiTurn, geminiBl, geminiFsid,
   drExtractDOM, drFromConversation, drIsReportConv, drPrintReports, drDownloadMd,
   qualityCheck, buildIndexMd, markExported,
   getFailures: () => state.failures,
+  getFileWarnings: () => state.fileWarnings,
   getDoneIds: () => [...state.doneIds]
 };
 })();

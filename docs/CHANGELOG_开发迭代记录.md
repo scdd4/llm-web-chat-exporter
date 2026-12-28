@@ -24,6 +24,7 @@
 | iter-13 | v2.3.0 | 2026-12-27 13:36:02 | `033ee871aa835016@v176` | 135741 | `53862dc9446a` |
 | iter-14 | v2.3.1 | 2026-12-27 15:09:36 | `033ee871aa835016@v179` | 136407 | `aff5949a17a8` |
 | iter-15 | v2.3.2 | 2026-12-27 19:25:04 | `033ee871aa835016@v186` | 136750 | `158ad4925413` |
+| iter-16 | v2.4.0 | 2026-12-28 16:11:34 | `033ee871aa835016@v223` | 156348 | `bbab195f8f4b` |
 
 
 ## iter-01 · v1.0.0 — 直连已登录会话的 ChatGPT 批量导出首版
@@ -173,3 +174,14 @@
 - @name 统一为「大模型网页端对话导出」，新增 CBE_VERSION 与版本徽章
 - 生成 6 章节项目交接文档、project_manifest.json（id=llm-export）与 .env.example
 - 完成线上哈希与敏感信息自检，主页卡片同步 v2.3.2
+
+
+## iter-16 · v2.4.0 — 导出模型生成的文件（图片 / PPT / PDF / 音视频）
+
+- 真实时间：2026-12-28 16:11:34 +0800
+- 源码快照：`033ee871aa835016@v223` · 156348 字节 · SHA256 `bbab195f8f4b61aa34b4ed27e6c72f936dc714fcae3275deabb1efc2a6aa3a4f`
+- 触发需求：我还需要添加一个导出模型输出文件的功能，比如模型输出了一张图片或者一个ppt
+- ChatGPT：collectGeneratedFiles 扫描主线 assistant 节点，覆盖 image_asset_pointer / file-service:// / metadata.attachments / sandbox:/mnt/data/
+- Gemini：解析候选 [12] 的 field 1/7/59/86 与 [30] DR 文档，支持 data URL 与 download_url
+- ZIP 路径与正文引用统一相对路径，修复 PPT 链接包裹与引用缺失
+- _export-report.json 增加 model_output_files 与 file_warnings
