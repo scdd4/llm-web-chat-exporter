@@ -43,11 +43,11 @@ v2.5.0 采用「单层折叠 + 直观平铺」视觉设计：
 | --- | --- |
 | `ChatGPT会话批量导出.user.js` | 主用户脚本（可直接安装） |
 | `install.html` | 可下载的一键安装页（暴力猴 / 篡改猴通用，零依赖） |
-| `docs/README_项目交接文档.md` | 项目交接与技术核实文档（当前基线 v2.5.0；同步镜像至 `handoff/`） |
-| `docs/project_manifest.json` | 结构化项目清单（v2.5.0；同步镜像至 `handoff/`） |
-| `docs/.env.example` | 发布环境变量模板（无真实凭据；同步镜像至 `handoff/`） |
-| `docs/CHANGELOG_开发迭代记录.md` | 按真实版本、时间与源码快照重建的 25 次迭代记录 |
-| `docs/对话历史记录.md` | 按真实时间整理的 39 条本对话用户需求与版本对照 |
+| `handoff/README_项目交接文档.md` | 项目交接与技术核实文档（v2.5.0，唯一真源） |
+| `handoff/project_manifest.json` | 结构化项目清单（v2.5.0，唯一真源） |
+| `handoff/.env.example` | 发布环境变量模板（无真实凭据） |
+| `CHANGELOG.md` | 按真实版本、时间与源码快照重建的 26 次迭代记录 |
+| `docs/对话历史记录.md` | 按真实时间整理的 39 条历史需求与版本对照 |
 | `tools/publish_userscript.py` | 将脚本发布到自有服务器的示例脚本（全量环境变量配置） |
 | `examples/Caddyfile.userscript.example` | Caddy 静态路由与 CORS 示例 |
 | `examples/ChatGPT对话批量导出工具.html` | 早期离线原型（历史留存） |
@@ -77,7 +77,7 @@ python tests/cbe2_make_harness.py
 - **发布方法**：`examples/Caddyfile.userscript.example` 展示 `/userscript/*` 静态路由与 CORS 配置；`tools/publish_userscript.py` 读取环境变量上传并校验线上版本：
 
 ```bash
-cp docs/.env.example .env   # 填写 ECS_HOST / ECS_USER / ECS_PASS（或 ECS_SSH_KEY）/ UPDATE_URL 等
+cp handoff/.env.example .env   # 填写 ECS_HOST / ECS_USER / ECS_PASS（或 ECS_SSH_KEY）/ UPDATE_URL 等
 python tools/publish_userscript.py --check   # 本地只读校验版本号与元数据一致性
 python tools/publish_userscript.py           # 远端备份 + .tmp/mv 原子发布 + 线上哈希验收
 ```
@@ -89,7 +89,6 @@ python tools/publish_userscript.py           # 远端备份 + .tmp/mv 原子发�
 ## 版本历史与开发记录
 
 - [CHANGELOG.md](CHANGELOG.md)：按真实迭代时间、版本号与源码哈希重建的 26 次发布记录（v1.0.0 → v2.5.0），每次提交对应一个真实发布版本及其定稿源码。
-- [docs/CHANGELOG_开发迭代记录.md](docs/CHANGELOG_开发迭代记录.md)：同一份完整迭代记录的归档副本。
-- [docs/对话历史记录.md](docs/对话历史记录.md)：本对话全部 39 条真实需求与指令的时间线及版本对照。
+- [docs/对话历史记录.md](docs/对话历史记录.md)：全部历史真实需求与指令的时间线及版本对照。
 
 数据来源：本对话历史（49 条用户侧消息、1369 次工具调用）与本地文件历史备份（501 个快照条目，其中 325 份为主脚本逐次源码快照）。

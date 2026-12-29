@@ -46,7 +46,7 @@
 | 一键安装页 | `install.html` | `https://sine.yn.cn/userscript/install.html`<br>`/opt/openremote/userscripts/install.html` | 自动读取线上 `@version`，兼容暴力猴 / 篡改猴；LF 大小 `6,385 B` |
 | 离线解析工具 | `examples/ChatGPT对话批量导出工具.html` | `https://sine.yn.cn/userscript/offline-export.html`<br>`/opt/openremote/userscripts/offline-export.html` | 纯前端单文件，解析 ChatGPT 官方导出 ZIP / `conversations.json`；`40,078 B` |
 | 加固发布脚本 | `tools/publish_userscript.py` | 仅本机运行 | 全量 `.env`/环境变量、远端时间戳备份、`.tmp + mv` 原子替换、只读 Caddy 检查、`--check` 门禁 |
-| 交接文档与清单 | `handoff/` & `docs/` | 仓库公开脱敏版 | `README_项目交接文档.md`、`project_manifest.json`、`.env.example` |
+| 交接文档与清单 | `handoff/` | 仓库公开脱敏版（唯一真源） | `README_项目交接文档.md`、`project_manifest.json`、`.env.example` |
 | 回归测试集 | `tests/cbe2_v*.js`、`tests/cbe2_make_harness.py` | 仅本机运行 | 5 组零依赖 Node 回归测试 + 本地模拟预览生成器 |
 
 **油猴脚本关键元数据（不可随意修改 `@name` / `@namespace`）**
@@ -96,7 +96,7 @@ python tools/publish_userscript.py --check
 ### 4.2 安全发布流程（备份 + 原子替换）
 
 ```bash
-cp docs/.env.example .env   # 填入 ECS_HOST / ECS_USER / ECS_PASS(或 ECS_SSH_KEY) / UPDATE_URL 等（禁止提交 git）
+cp handoff/.env.example .env   # 填入 ECS_HOST / ECS_USER / ECS_PASS(或 ECS_SSH_KEY) / UPDATE_URL 等（禁止提交 git）
 python tools/publish_userscript.py
 ```
 
