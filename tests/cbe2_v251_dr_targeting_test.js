@@ -126,7 +126,7 @@ const api = fn(win, document, location, mkStore(), mkStore(),
   AbortController, undefined);
 
 (async () => {
-  assert.strictEqual(api.CBE_VERSION, '2.5.1');
+  assert.strictEqual(api.CBE_VERSION, '2.5.2');
 
   // ── 1) 核心 Bug 复现与修复：对话含真实 DR 报告 + 最新普通聊天追问回复，绝不误导出最新回复 ──
   const convWithFollowup = {
@@ -240,6 +240,29 @@ const api = fn(win, document, location, mkStore(), mkStore(),
   );
   assert.strictEqual(convObj.title, '2026 年大模型长上下文机制深度研究报告', '不应保留裸 hex ID 作为对话标题: ' + convObj.title);
 
-  console.log('[DR 精准定位与自检修复] OK：拦截最新聊天误导、专用面板优先、嵌套块无损、多报告切换、缓存防污染、<ol>/行内代码修复');
-  console.log('ALL PASS v2.5.1');
+  // ── 8) DR 归属文件导出模式：默认聊天导出隐藏，切换文件模式显示，且文件模式导出纯净 DR 报告 ──
+  assert.strictEqual(elements.get('drBox').hidden, true, '默认聊天导出模式应隐藏 #drBox');
+  assert.strictEqual(elements.get('drOnlyLabel').hidden, true, '默认聊天导出模式应隐藏 #drOnlyLabel');
+  api.setMainMode('files');
+  assert.strictEqual(elements.get('drBox').hidden, false, '文件导出模式应显示 #drBox');
+  assert.strictEqual(elements.get('drOnlyLabel').hidden, false, '文件导出模式应显示 #drOnlyLabel');
+  const fileMedia = api.collectGeminiMedia({
+    id: 'deadbeef1234',
+    blocks: [{
+      media: [],
+      drDocs: [{
+        id: 'doc-c', title: '2026 年大模型长上下文机制深度研究报告',
+        content: REAL_REPORT + '\n参考观点见 [cite: 1]。',
+        sources: [{ n: 1, url: 'https://arxiv.org/abs/2601.00001', title: 'arXiv 2026 Survey' }],
+        placeholder: false
+      }]
+    }]
+  });
+  assert.strictEqual(fileMedia.length, 1, '文件模式应产出 1 份 DR 报告文件');
+  const fileMd = new TextDecoder().decode(fileMedia[0].data);
+  assert(fileMd.includes('[1](https://arxiv.org/abs/2601.00001)') && !fileMd.includes('[cite: 1]'), '文件模式导出的 DR 报告应已解析引用链接');
+  assert(fileMd.includes('title: "2026 年大模型长上下文机制深度研究报告"'), '文件模式导出的 DR 报告应包含纯净 frontmatter');
+
+  console.log('[DR 精准定位与文件导出整合] OK：DR 归属文件模式、拦截最新聊天误导、专用面板优先、嵌套块无损、多报告切换、缓存防污染、<ol>/行内代码修复');
+  console.log('ALL PASS v2.5.2');
 })().catch(e => { console.error('FAIL:', e.stack || e.message); process.exit(1); });

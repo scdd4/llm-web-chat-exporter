@@ -2,7 +2,7 @@
 
 面向 **ChatGPT** 与 **Gemini** 网页端的油猴用户脚本：直连浏览器已登录会话，批量导出对话正文、模型生成文件与纯净 Deep Research 报告。全程在浏览器本地处理，零第三方依赖、不上传用户数据。
 
-- 当前版本：**v2.5.1**
+- 当前版本：**v2.5.2**
 - 作者：**Sine**
 - 许可：**MIT**（见 [LICENSE](LICENSE)，任何人可自由安装、使用、分发与部署）
 - 兼容管理器：**暴力猴（Violentmonkey）**、**篡改猴（Tampermonkey）**
@@ -23,8 +23,8 @@
 
 - **双平台自动识别**：ChatGPT（`/backend-api/*`）与 Gemini（`batchexecute` 模板回放 + JSPB 稀疏字段解析）。
 - **顶部双主模式**：
-  - `导出对话`：Markdown / HTML / JSON / TXT，可含附件、模型输出文件、YAML 头、目录索引 `index.md`。
-  - `导出模型生成的文件`：只打包图片、PPT/PDF/文档、音视频、Deep Research 报告与可选上传附件，附 `文件清单.md` 与 `_export-report.json`。
+  - `导出对话`：专注导出对话正文（Markdown / HTML / JSON / TXT），界面清爽无报告区干扰；可附带附件、模型输出文件、YAML 头与目录索引 `index.md`。
+  - `导出模型生成的文件`：整合打包模型生成的图片、PPT/PDF/文档、音视频、附件与 **Deep Research 报告（仅在此模式下显示报告区与「仅深度研究报告」筛选）**，附 `文件清单.md` 与 `_export-report.json`。
 - **范围与筛选**：ChatGPT 支持按项目（真实 gizmo 列表）/ 按对话 / 全部；Gemini 支持全部对话 / 仅当前对话；支持日期、含归档、仅深度研究报告、按标题筛选、仅未导出（增量）。
 - **纯净 Deep Research 报告**：精准区分专用报告面板（`deep-research-immersive-panel` / `immersive-panel` / `deep-research-block`）与普通聊天流，优先定位真实报告正文与来源，绝不误导出对话最新追问回复；支持嵌套表格/标题无损提取、单对话多报告切换、MD / PDF / 批量 MD（ZIP）/ 批量 PDF（合并打印）。
 - **速度与可靠性**：并发 1–8 可调、429 自动退避重试、暂停/取消、失败清单与仅重试失败项；ZIP 使用原生 `CompressionStream` 本地打包。
@@ -89,7 +89,7 @@ python tools/publish_userscript.py           # 远端备份 + .tmp/mv 原子发�
 
 ## 版本历史与开发记录
 
-- [CHANGELOG.md](CHANGELOG.md)：按真实迭代时间、版本号与源码哈希重建的 27 次发布记录（v1.0.0 → v2.5.1），每次提交对应一个真实发布版本及其定稿源码。
+- [CHANGELOG.md](CHANGELOG.md)：按真实迭代时间、版本号与源码哈希重建的 28 次发布记录（v1.0.0 → v2.5.2），每次提交对应一个真实发布版本及其定稿源码。
 - [docs/对话历史记录.md](docs/对话历史记录.md)：全部历史真实需求与指令的时间线及版本对照。
 
 数据来源：本对话历史（49 条用户侧消息、1369 次工具调用）与本地文件历史备份（501 个快照条目，其中 325 份为主脚本逐次源码快照）。

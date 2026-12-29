@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         大模型网页端对话导出
 // @namespace    https://workbuddy.local/chatgpt-export
-// @version      2.5.1
-// @description  大模型网页端对话导出：自动识别 ChatGPT / Gemini，顶部可切换「导出对话」与「导出模型生成的文件」双主模式；支持按项目或逐条批量导出对话为 Markdown / HTML / JSON / TXT，或只打包生成图片、PPT/PDF/文档、音视频、纯净 Deep Research 报告与附件并生成文件清单。DR 报告精准定位报告面板与 RPC 文档，绝不误导出最新普通聊天输出；支持多报告选择、嵌套块无损提取、SPA 切页自动刷新、单层折叠精简界面与面板右下角检查更新。兼容暴力猴与篡改猴，全程本地处理，零外部依赖。
+// @version      2.5.2
+// @description  大模型网页端对话导出：自动识别 ChatGPT / Gemini，顶部可切换「导出对话」与「导出模型生成的文件」双主模式；「导出对话」专注批量导出对话正文（Markdown / HTML / JSON / TXT）；「导出模型生成的文件」整合打包生成图片、PPT/PDF/文档、音视频、纯净 Deep Research 报告（MD/PDF/批量与多报告选择）与附件并生成文件清单。DR 报告精准定位报告面板与 RPC 文档，绝不误导出普通聊天输出；支持单层折叠精简界面与面板右下角检查更新。兼容暴力猴与篡改猴，全程本地处理，零外部依赖。
 // @author       Sine
 // @match        https://chatgpt.com/*
 // @match        https://chat.openai.com/*
@@ -19,7 +19,7 @@
 const PLATFORM = /gemini\.google\.com/i.test(location.hostname) ? 'gemini' : 'chatgpt';
 const PLATFORM_LABEL = PLATFORM === 'gemini' ? 'Gemini' : 'ChatGPT';
 const TAG = '[大模型网页端对话导出]';
-const CBE_VERSION = '2.5.1';
+const CBE_VERSION = '2.5.2';
 const UPDATE_URL = 'https://sine.yn.cn/userscript/cbe.user.js';
 const FENCE = String.fromCharCode(96).repeat(3);
 const STORE_PREFIX = 'cbe2:detail:';
@@ -2114,8 +2114,11 @@ input[type=date]::-webkit-calendar-picker-indicator{filter:invert(1);opacity:.82
 :host([data-platform="gemini"]) #archivedLabel,
 :host([data-platform="gemini"]) #attLabel,
 :host([data-platform="chatgpt"]) #geminiOnly,
-:host([data-platform="chatgpt"]) #drBox{display:none !important}
-#drOnlyLabel[hidden]{display:none}
+:host([data-platform="chatgpt"]) #drBox,
+:host([data-platform="chatgpt"]) #drOnlyLabel,
+:host([data-main-mode="conversation"]) #drBox,
+:host([data-main-mode="conversation"]) #drOnlyLabel{display:none !important}
+#drOnlyLabel[hidden],#drBox[hidden]{display:none !important}
 /* 增量状态与快捷操作 */
 #panel .tag.done{background:#123d2e;color:#6ee7b7}
 #panel .tag.undone{background:#453418;color:#fde68a}
@@ -2174,10 +2177,10 @@ button.onFilter:hover:not(:disabled){background:#1d4ed8;border-color:#1d4ed8;col
       <div class="pickerHead"><b>指定单条对话</b><span class="hint" id="convHint">粘贴 chatgpt.com/c/… 链接或对话 ID</span></div>
       <div class="row" style="margin-top:7px"><input type="text" id="convUrl" placeholder="https://chatgpt.com/c/对话ID"><button class="sm" id="addConv">添加对话</button><button class="sm ghost" id="addCurrent">添加当前对话</button></div>
     </div>
-    <div id="drBox">
-      <div class="row"><span class="drt">Deep Research 报告</span><span style="flex:1"></span><button class="sm ghost" id="drDetect">检测当前报告</button></div>
+    <div id="drBox" hidden>
+      <div class="row"><span class="drt">Deep Research 报告（文件导出）</span><span style="flex:1"></span><button class="sm ghost" id="drDetect">检测当前报告</button></div>
       <select id="drSelect" hidden aria-label="选择要导出的 Deep Research 报告"></select>
-      <div id="drStatus">未检测到当前页报告；可打开 Gemini 深度研究报告页面后点击「检测当前报告」，或扫描后批量导出。</div>
+      <div id="drStatus">未检测到当前页报告；请打开目标 Gemini 深度研究报告面板后点击「检测当前报告」，或扫描后批量导出。</div>
       <div id="drBtns">
         <button class="sm" id="drMd">导出 MD</button>
         <button class="sm" id="drPdf">导出 PDF</button>
@@ -2223,7 +2226,7 @@ button.onFilter:hover:not(:disabled){background:#1d4ed8;border-color:#1d4ed8;col
       </div>
       <div class="row" id="fileOnlyRow" hidden>
         <span class="lbl">内容</span>
-        <label><input type="checkbox" id="fileModeGen" checked> 模型生成文件（图片 / PPT / PDF / 音视频 / DR 报告）</label>
+        <label><input type="checkbox" id="fileModeGen" checked> 模型生成文件（图片 / PPT / PDF / 音视频 / 纯净 DR 报告）</label>
         <label><input type="checkbox" id="fileModeAtt"> 同时包含上传附件</label>
       </div>
       <div class="row" id="packRow">
@@ -2265,7 +2268,7 @@ setInterval(() => {
     state.drReport = null;
     state.drReports = [];
     if ($('drSelect')) $('drSelect').hidden = true;
-    if (PLATFORM === 'gemini' && !$('panel').hidden) drDetect(true).then(updateSummary);
+    if (PLATFORM === 'gemini' && state.mainMode === 'files' && !$('panel').hidden) drDetect(true).then(updateSummary);
   }
 }, 1500);
 window.__CBE2_MOUNTED__ = () => host.isConnected;
@@ -2309,7 +2312,7 @@ function syncScopeFromCache(mode = state.scopeMode) {
   const chosen = chosenProjects();
   let list = [...state.metaCache.values()];
   if (PLATFORM === 'gemini') {
-    if ($('drOnly') && $('drOnly').checked) list = list.filter(c => c._dr || drIsReportConv(c));
+    if (state.mainMode === 'files' && $('drOnly') && $('drOnly').checked) list = list.filter(c => c._dr || drIsReportConv(c));
   } else if (mode === 'project') list = list.filter(c => inChosen(c, chosen));
   for (const c of state.conversations) if (state.pinned.has(c.id) && !list.some(x => x.id === c.id)) list.unshift(c);
   state.conversations = list;
@@ -2345,10 +2348,14 @@ function updateScopeUI() {
   $('fab').title = '大模型网页端对话导出（' + PLATFORM_LABEL + ' · Alt+Shift+E）';
   $('convHint').textContent = PLATFORM === 'gemini' ? '粘贴 gemini.google.com/app/… 链接或对话 ID' : '粘贴 chatgpt.com/c/… 链接或对话 ID';
   $('convUrl').placeholder = PLATFORM === 'gemini' ? 'https://gemini.google.com/app/对话ID' : 'https://chatgpt.com/c/对话ID';
-  $('drOnlyLabel').hidden = PLATFORM !== 'gemini';
+  const showDr = PLATFORM === 'gemini' && state.mainMode === 'files';
+  $('drOnlyLabel').hidden = !showDr;
+  if ($('drBox')) $('drBox').hidden = !showDr;
   if (PLATFORM === 'gemini') {
     $('scan').textContent = '扫描 Gemini 会话';
-    setStatus('已自动识别 Gemini：点击「扫描会话」批量拉取对话，或使用下方 Deep Research 报告导出。', 'info');
+    setStatus(showDr
+      ? '已切换至文件导出模式：可勾选对话批量打包模型生成文件，或在上方直接定位导出 Deep Research 报告（MD / PDF）。'
+      : '已自动识别 Gemini：点击「扫描会话」批量导出对话；如需导出 Deep Research 报告或模型生成文件，请切换顶部「导出模型生成的文件」。', 'info');
     return;
   }
   const mode = state.scopeMode;
@@ -2370,7 +2377,7 @@ function updateSummary() {
   const fmts = [...root.querySelectorAll('.fmt:checked')].map(e => e.value.toUpperCase()).join('/') || '未选格式';
   const conc = $('concurrency').value || '4';
   const scope = PLATFORM === 'gemini'
-    ? ($('gemScope').value === 'current' ? '当前对话' : '全部对话') + ($('drOnly').checked ? ' · 仅DR报告' : '')
+    ? ($('gemScope').value === 'current' ? '当前对话' : '全部对话') + (isFiles && $('drOnly').checked ? ' · 仅DR报告' : '')
     : { project: '按项目', conversation: '按对话', all: '全部' }[state.scopeMode];
   if (isFiles) {
     const what = [$('fileModeGen').checked ? '生成文件' : '', $('fileModeAtt').checked ? '附件' : ''].filter(Boolean).join('+') || '未选内容';
@@ -2423,7 +2430,10 @@ function openPanel() {
   $('search').focus();
   showHintOnce();
   state.lastChatId = currentChatId();
-  if (PLATFORM === 'gemini') { drDetect(true).then(updateSummary); }
+  if (PLATFORM === 'gemini') {
+    if (state.mainMode === 'files') drDetect(true).then(updateSummary);
+    else updateSummary();
+  }
   else refreshProjects().then(() => { renderProjectOptions(); updateScopeUI(); updateSummary(); });
   if (!state.scannedOnce && !state.running && !state.conversations.length) doScan(true);
 }
@@ -2516,8 +2526,10 @@ function loadPrefs() {
   setMainMode(p.mainMode === 'files' ? 'files' : 'conversation');
 }
 function setMainMode(mode) {
+  const prev = state.mainMode;
   state.mainMode = mode === 'files' ? 'files' : 'conversation';
   const isFiles = state.mainMode === 'files';
+  host.setAttribute('data-main-mode', state.mainMode);
   root.querySelectorAll('#mainMode [data-main]').forEach(b => {
     const on = b.dataset.main === state.mainMode;
     b.classList.toggle('on', on);
@@ -2526,6 +2538,13 @@ function setMainMode(mode) {
   $('fmtRow').hidden = isFiles;
   $('fileOnlyRow').hidden = !isFiles;
   $('start').textContent = isFiles ? '导出模型文件' : '开始导出';
+  const showDr = PLATFORM === 'gemini' && isFiles;
+  if ($('drBox')) $('drBox').hidden = !showDr;
+  if ($('drOnlyLabel')) $('drOnlyLabel').hidden = !showDr;
+  if (PLATFORM === 'gemini' && prev !== state.mainMode) {
+    if ($('drOnly') && $('drOnly').checked && (state.metaCache.size || state.conversations.length)) syncScopeFromCache('all');
+    if (isFiles && !$('panel').hidden) drDetect(true).then(updateSummary);
+  }
   updateSummary();
   savePrefs();
 }
@@ -2658,6 +2677,7 @@ async function platformDetail(id) {
 function collectGeminiMedia(detail, fallbackDr = null) {
   const list = [], seen = new Set();
   const keyOf = f => String(f.url || '').replace(/=s\d+-rj$/, '');
+  const srcUrl = detail.id ? `https://gemini.google.com/app/${detail.id}` : location.href;
   (detail.blocks || []).forEach((b, bi) => {
     for (const f of (b.media || [])) {
       const k = keyOf(f);
@@ -2667,13 +2687,19 @@ function collectGeminiMedia(detail, fallbackDr = null) {
     }
     (b.drDocs || []).forEach((d, di) => {
       if (!d) return;
-      let md = (!d.placeholder && d.content && !drIsPlaceholder(d.content) && !drLooksLikePlan(d.content)) ? d.content : '';
+      let md = '';
       let title = d.title || 'deep-research-report';
-      if (!md) {
+      if (!d.placeholder && d.content && !drIsPlaceholder(d.content) && !drLooksLikePlan(d.content)) {
+        const resolved = gResolveDoc(d.content, d.sources);
+        const built = drBuildReport(resolved.markdown, title, srcUrl, 'RPC', resolved);
+        md = built ? built.markdown : drStripNoiseSections(resolved.markdown);
+        if (built && built.title) title = built.title;
+      } else {
         const hit = fallbackDr || drCacheLookup(detail.id, d.title);
         if (hit && hit.markdown && !drIsPlaceholder(hit.markdown)) {
-          md = hit.markdown;
-          title = hit.title || title;
+          const built = drBuildReport(drStripFrontmatter(hit.markdown), hit.title || title, srcUrl, 'DOM');
+          md = built ? built.markdown : hit.markdown;
+          title = (built && built.title) || hit.title || title;
         }
       }
       if (!md) return;
@@ -2696,9 +2722,27 @@ async function platformConversation(meta, attPrefix, concurrency = 1, opt = {}) 
     const d = await geminiFetchConversation(meta.id, !!opt.forceFresh);
     if (wantGen) {
       let curDomDr = null;
-      if (currentChatId() === meta.id && Array.isArray(d.drDocs) && d.drDocs.some(x => x && x.placeholder)) {
-        const dom = await drExtractDOM(meta.title || '').catch(() => null);
-        if (dom && dom.domTier !== 'generic') curDomDr = dom;
+      const hasPh = Array.isArray(d.drDocs) && d.drDocs.some(x => x && x.placeholder);
+      if (hasPh) {
+        /* 依次尝试：当前已打开报告面板 DOM → 占位直链解析 → 本地缓存 → 跨标签页协同 */
+        if (currentChatId() === meta.id) {
+          const phTitle = (d.drDocs.find(x => x && x.placeholder && x.title) || {}).title || meta.title || '';
+          const dom = await drExtractDOM(phTitle).catch(() => null);
+          if (dom && dom.domTier !== 'generic') {
+            curDomDr = dom;
+            drCacheSave(dom, meta.id);
+          }
+        }
+        if (!curDomDr) {
+          await drResolvePlaceholder({ _drDocs: d.drDocs });
+          const stillPh = d.drDocs.some(x => x && x.placeholder);
+          if (stillPh) {
+            const phTitle = (d.drDocs.find(x => x && x.placeholder && x.title) || {}).title || meta.title || '';
+            const hit = drCacheLookup(meta.id, phTitle) || await drRequestFromTabs(meta.id, phTitle, 2500);
+            if (hit && hit.markdown) curDomDr = hit;
+            else state.fileWarnings.push({ id: meta.id, title: meta.title, name: phTitle || 'Deep Research 报告', reason: '接口仅返回占位链接，请打开该报告面板后再导出' });
+          }
+        }
       }
       const items = collectGeminiMedia(d, curDomDr);
       for (let i = 0; i < items.length; i++) {
@@ -3234,7 +3278,7 @@ loadPrefs();
 updateScopeUI();
 renderProjectOptions();
 updateSummary();
-if (PLATFORM === 'gemini') drDetect(true);
+if (PLATFORM === 'gemini' && state.mainMode === 'files') drDetect(true);
 $('scan').onclick = () => doScan(false);
 $('start').onclick = () => doExport();
 $('confirmYes').onclick = () => doExport({ confirmed: true });

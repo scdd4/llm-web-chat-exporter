@@ -1,6 +1,6 @@
 # 《项目交接文档》—— 大模型网页端对话导出（llm-export）
 
-> 盘点与更新：2026-12-30（对应版本 **v2.5.1**）
+> 盘点与更新：2026-12-30（对应版本 **v2.5.2**）
 > 核实依据：本地源码、回归测试集、加固版发布脚本、线上 HTTPS 实时端点。
 > **安全声明**：本文档已完整脱敏，不包含任何真实公网 IP、密码、私钥或生产 Token；敏感配置统一以 `.env.example` 占位说明。
 
@@ -12,7 +12,7 @@
 | --- | --- |
 | 项目名称 | **大模型网页端对话导出**（脚本 `@name`；仓库名 `llm-web-chat-exporter`；源文件名 `ChatGPT会话批量导出.user.js`） |
 | 项目代号（短 ID） | **`llm-export`**（与个人主页 `/projects.js` 中条目 `id` 一致） |
-| 当前版本 | **v2.5.1**（脚本头 `@version 2.5.1`、源码 `CBE_VERSION = '2.5.1'` 与线上 `https://sine.yn.cn/userscript/cbe.user.js` 逐字节一致） |
+| 当前版本 | **v2.5.2**（脚本头 `@version 2.5.2`、源码 `CBE_VERSION = '2.5.2'` 与线上 `https://sine.yn.cn/userscript/cbe.user.js` 逐字节一致） |
 | 开发状态 | **已可用（live）** —— MIT 开源公开分发，支持暴力猴（Violentmonkey）与篡改猴（Tampermonkey） |
 | 一句话简介（≤40 字） | 批量导出 ChatGPT 与 Gemini 对话、模型生成文件与纯净 Deep Research 报告 |
 | 技术标签 | `UserScript`、`ChatGPT`、`Gemini`、`MIT`、`零依赖` |
@@ -20,12 +20,12 @@
 
 **详细功能说明（≤120 字）**
 
-> 自动识别 ChatGPT 与 Gemini 网页端，支持「导出对话」与「导出模型生成的文件」双主模式及纯净 Deep Research 报告导出（MD/PDF）；v2.5.1 修复 DR 报告精准定位并解决多项交互与排版问题，采用单层折叠精简界面，兼容暴力猴与篡改猴，全程本地零依赖。
+> 自动识别 ChatGPT 与 Gemini 网页端，顶部双模式职责分明：「导出对话」专注批量导出对话正文，「导出模型生成的文件」整合图片/文档/音视频与纯净 Deep Research 报告导出（MD/PDF）；单层折叠精简界面，兼容暴力猴与篡改猴，全程本地零依赖。
 
 **核心功能与设计红线**
 
 - **双平台与双主模式**：自动识别 `chatgpt.com` / `chat.openai.com` / `gemini.google.com`；顶部常驻「💬 导出对话」与「📁 导出模型生成的文件」双主模式。
-- **纯净 Deep Research 报告（v2.5.1 精准定位）**：严格区分专用 DR/Immersive/Canvas 报告面板与普通聊天流，优先定位真实报告文档与已打开报告面板，杜绝后续追问输出覆盖报告；支持递归无损提取嵌套块、多报告切换、单篇/批量 MD（ZIP）与 PDF（合并打印）。
+- **纯净 Deep Research 报告（v2.5.2 整合至文件导出模式）**：仅在「📁 导出模型生成的文件」模式下展示 DR 报告区与「仅深度研究报告」筛选；严格区分专用报告面板与普通聊天流，文件模式批量打包亦自动解析引用与参考来源，支持多报告切换、单篇/批量 MD（ZIP）与 PDF（合并打印）。
 - **单层折叠精简界面（v2.5.0）**：全界面仅保留底部 **「导出选项 ▾」** 唯一折叠层；日期筛选、「含归档 / 仅深度研究报告」、搜索、仅未导出、排序、「全选 / 清空」全部直观平铺；顶栏居中绿色胶囊「⇩ 导出」（`Alt+Shift+E`），绿色仅用于唯一主 CTA「开始导出 / 导出模型文件」；面板右下角保留版本号与「检查更新」。
 - **零依赖与合规**：`@grant none`、封闭 Shadow DOM、全量 Trusted Types 兼容（`safeHTML`/`setHTML`，无裸写 `innerHTML`/`document.write`）、原生 `CompressionStream` 本地 ZIP 打包。
 
@@ -38,11 +38,11 @@
 - [x] **纯静态离线解析页（`examples/ChatGPT对话批量导出工具.html`）** —— 已托管于 `/userscript/offline-export.html`，免装插件解析 ChatGPT 官方导出包
 - [x] **运维发布脚本（`tools/publish_userscript.py`）** —— 管理员本机 CLI（备份 + `.tmp/mv` 原子上传 + 只读 Caddy 检查）
 
-**仓库交付物清单（v2.5.1）**
+**仓库交付物清单（v2.5.2）**
 
 | 角色 | 仓库路径 | 线上 URL / 服务器路径 | 说明 |
 | --- | --- | --- | --- |
-| 油猴主脚本 | `ChatGPT会话批量导出.user.js` | `https://sine.yn.cn/userscript/cbe.user.js`<br>`/opt/openremote/userscripts/cbe.user.js` | 单文件 ES2020，无构建步骤；LF 大小 `185,077 B`（SHA256 `1e160ee22e03...`） |
+| 油猴主脚本 | `ChatGPT会话批量导出.user.js` | `https://sine.yn.cn/userscript/cbe.user.js`<br>`/opt/openremote/userscripts/cbe.user.js` | 单文件 ES2020，无构建步骤；LF 大小 `187,847 B`（SHA256 `961b7db9802b...`） |
 | 一键安装页 | `install.html` | `https://sine.yn.cn/userscript/install.html`<br>`/opt/openremote/userscripts/install.html` | 自动读取线上 `@version`，兼容暴力猴 / 篡改猴；LF 大小 `6,385 B` |
 | 离线解析工具 | `examples/ChatGPT对话批量导出工具.html` | `https://sine.yn.cn/userscript/offline-export.html`<br>`/opt/openremote/userscripts/offline-export.html` | 纯前端单文件，解析 ChatGPT 官方导出 ZIP / `conversations.json`；`40,078 B` |
 | 加固发布脚本 | `tools/publish_userscript.py` | 仅本机运行 | 全量 `.env`/环境变量、远端时间戳备份、`.tmp + mv` 原子替换、只读 Caddy 检查、`--check` 门禁 |
@@ -54,7 +54,7 @@
 ```text
 @name         大模型网页端对话导出
 @namespace    https://workbuddy.local/chatgpt-export
-@version      2.5.1
+@version      2.5.2
 @match        https://chatgpt.com/*
 @match        https://chat.openai.com/*
 @match        https://gemini.google.com/*

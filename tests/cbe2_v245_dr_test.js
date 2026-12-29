@@ -82,7 +82,7 @@ const api = fn(win, document, location, mkStore(), mkStore(),
 const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
 
 (async () => {
-  assert(api.CBE_VERSION === '2.5.1', '版本号未升级：' + api.CBE_VERSION);
+  assert(api.CBE_VERSION === '2.5.2', '版本号未升级：' + api.CBE_VERSION);
   assert(api.drIsPlaceholder('http://googleusercontent.com/deep_research_confirmation_content/0'), '占位链接未被识别');
   assert(api.drIsPlaceholder('https://example.com/a'), '纯 URL 未被识别为占位');
   assert(!api.drIsPlaceholder(REPORT), '正常报告被误判为占位');
@@ -172,5 +172,5 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
   assert(fromCache && fromCache.markdown.includes('本文综述') && !/研究问题|研究思考过程/.test(fromCache.markdown), '缓存报告非纯净正文');
 
   console.log('[DR 纯净报告] OK：无提问/方案、无重复标题、拒绝占位链接、DOM 优先、PDF 干净');
-  console.log('ALL PASS v2.5.1');
+  console.log('ALL PASS v2.5.2');
 })().catch(e => { console.error('FAIL:', e.message); process.exit(1); });

@@ -47,7 +47,7 @@ function makeShim(hostname) {
     removeItem: k => store.delete(k), key: () => null, get length() { return store.size; }
   });
   const location = { hostname, origin: 'https://' + hostname, href: 'https://' + hostname + '/', pathname: '/' };
-  const fetchImpl = async () => new Response('// @version      2.5.1', { status: 200 });
+  const fetchImpl = async () => new Response('// @version      2.5.2', { status: 200 });
   const win = {
     fetch: fetchImpl, addEventListener() {}, open() {},
     WIZ_global_data: { SNlM0e: 'TOK', cfb2h: 'BL', FdrFJe: '999999' }
@@ -68,7 +68,7 @@ function makeShim(hostname) {
 (async () => {
   const s = makeShim('chatgpt.com');
   const h = s.html();
-  assert(s.api.CBE_VERSION === '2.5.1', '版本未升级');
+  assert(s.api.CBE_VERSION === '2.5.2', '版本未升级');
 
   // 1) 单层折叠：仅保留 #optPanel 导出选项抽屉默认隐藏，其余 3 个旧折叠层与冗余控件彻底移除
   assert(/id="optPanel"[^>]*\bhidden\b/.test(h), 'optPanel 默认未折叠');
@@ -107,6 +107,14 @@ function makeShim(hostname) {
   btn.onclick();
   assert(panel.hidden === true && btn.attrs['aria-expanded'] === 'false' && btn.textContent === '导出选项 ▾', 'optBtn 收起失败');
 
-  console.log('[精简 UI] OK：单层折叠、平铺筛选与选择栏、唯一主 CTA、核心功能完整');
-  console.log('ALL PASS v2.5.1');
+  // 5) Gemini 下 Deep Research 报告归属「导出模型生成的文件」模式，聊天导出模式下隐藏
+  const g = makeShim('gemini.google.com');
+  assert(g.elements.get('drBox').hidden === true && g.elements.get('drOnlyLabel').hidden === true, 'Gemini 聊天导出模式应隐藏 Deep Research 区块');
+  g.api.setMainMode('files');
+  assert(g.elements.get('drBox').hidden === false && g.elements.get('drOnlyLabel').hidden === false, 'Gemini 文件导出模式应显示 Deep Research 区块');
+  g.api.setMainMode('conversation');
+  assert(g.elements.get('drBox').hidden === true && g.elements.get('drOnlyLabel').hidden === true, '切回聊天导出模式应重新隐藏 Deep Research 区块');
+
+  console.log('[精简 UI] OK：单层折叠、平铺筛选与选择栏、唯一主 CTA、DR 归属文件导出模式');
+  console.log('ALL PASS v2.5.2');
 })().catch(e => { console.error('FAIL:', e.message); process.exit(1); });
