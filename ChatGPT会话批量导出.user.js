@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         大模型网页端对话导出
 // @namespace    https://workbuddy.local/chatgpt-export
-// @version      3.0.0
+// @version      3.0.1
 // @description  大模型网页端对话导出：自动识别 ChatGPT / Gemini，全新双栏宽阔工作区布局，彻底消除列表挤压与元素遮挡。顶部集成「导出对话」与「导出模型生成的文件」双主模式（Deep Research 报告导出归入文件模式，精准定位报告面板与 RPC 文档）；左侧独立项目栏 + 右侧大视野对话列表 + 浮层式「导出选项 ▾」单层折叠抽屉 + 面板右下角版本号与检查更新。兼容暴力猴与篡改猴，全程本地处理，零外部依赖。
 // @author       Sine
 // @match        https://chatgpt.com/*
@@ -19,7 +19,7 @@
 const PLATFORM = /gemini\.google\.com/i.test(location.hostname) ? 'gemini' : 'chatgpt';
 const PLATFORM_LABEL = PLATFORM === 'gemini' ? 'Gemini' : 'ChatGPT';
 const TAG = '[大模型网页端对话导出]';
-const CBE_VERSION = '3.0.0';
+const CBE_VERSION = '3.0.1';
 const UPDATE_URL = 'https://sine.yn.cn/userscript/cbe.user.js';
 const FENCE = String.fromCharCode(96).repeat(3);
 const STORE_PREFIX = 'cbe2:detail:';
@@ -31,7 +31,7 @@ const state = {
   metaCache: new Map(), // 累积所有已扫描会话元数据，切换项目范围时无需重复请求
   autoScanTimer: null, concurrencyCap: 99, scannedKeys: new Set(), scanKey: '',
   running: false, paused: false, cancelled: false,
-  zipFiles: [], merged: null, failures: [], doneCount: 0, totalCount: 0,
+  zipFiles: [], merged: null, failures: [], doneCount: 0, totalCount: 0, lastZip: null,
   listLimit: 100, sortBy: 'updated_desc',
   startTime: 0, lastRun: null, retryIds: null, drag: null, dock: 'toolbar',
   drReport: null, drReports: [], lastChatId: null, onlyUndone: false, doneIds: new Set(), scannedOnce: false, previewId: null,
@@ -193,16 +193,32 @@ function decodeDataUrl(u) {
     return { bytes, mime };
   } catch { return null; }
 }
+/* 跨源签名下载链接（oaiusercontent / Azure Blob / S3 / GCS）通常返回 ACAO: *，
+   携带 credentials:'include' 会触发浏览器 CORS 强制拦截；因此跨源先用 omit，仅 401/403 时回退 include */
+async function fetchSignedOrDirect(url, doFetch) {
+  let crossOrigin = false;
+  try { crossOrigin = new URL(url, location.href).origin !== location.origin; } catch {}
+  if (!crossOrigin) return doFetch(url, { credentials: 'include' });
+  try {
+    const r = await doFetch(url, { credentials: 'omit' });
+    if (r.status === 401 || r.status === 403) {
+      try { const r2 = await doFetch(url, { credentials: 'include' }); if (r2.ok) return r2; } catch {}
+    }
+    return r;
+  } catch (e) {
+    return doFetch(url, { credentials: 'include' });
+  }
+}
 async function fetchBinary(url, hint = {}) {
   const d = decodeDataUrl(url);
   if (d) return { ...d, name: hint.name || '' };
   const doFetch = (GEMINI.origFetch || fetch);
-  let resp = await doFetch(url, { credentials: 'include' });
+  let resp = await fetchSignedOrDirect(url, doFetch);
   if (!resp.ok) {
     /* Gemini 生成图片默认给 1024px 预览，可尝试请求 2048px 原图 */
     if (resp.status === 400 && !/=s2048-rj/.test(url)) {
       const u2 = /(=s\d+-rj)/.test(url) ? url.replace(/=s\d+-rj/, '=s2048-rj') : url + '=s2048-rj';
-      const r2 = await doFetch(u2, { credentials: 'include' });
+      const r2 = await fetchSignedOrDirect(u2, doFetch);
       if (r2.ok) resp = r2;
     }
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
@@ -212,7 +228,7 @@ async function fetchBinary(url, hint = {}) {
     const j = await resp.json();
     const next = j.download_url || j.url;
     if (typeof next === 'string' && /^https?:\/\//i.test(next)) {
-      const fr = await doFetch(next, { credentials: 'include' });
+      const fr = await fetchSignedOrDirect(next, doFetch);
       if (!fr.ok) throw new Error(`下载链接 HTTP ${fr.status}`);
       const bytes = new Uint8Array(await fr.arrayBuffer());
       if (!bytes.length) throw new Error('下载文件为空');
@@ -318,13 +334,15 @@ async function deflateRaw(bytes) {
     return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(cs)).arrayBuffer());
   } catch { return null; }
 }
+/* 已压缩的二进制媒体/文档直接 STORE（不重复 deflate），大体积导出提速 5–10x 且降内存 */
+const SKIP_DEFLATE_RE = /\.(png|jpe?g|gif|webp|avif|mp4|webm|mov|mp3|m4a|ogg|zip|gz|7z|rar|pdf|pptx|docx|xlsx)$/i;
 async function createZip(files) {
   const chunks = [], central = [];
   let offset = 0;
   for (const f of files) {
     const name = enc.encode(f.name);
     const raw = typeof f.data === 'string' ? enc.encode(f.data) : f.data;
-    const comp = await deflateRaw(raw);
+    const comp = SKIP_DEFLATE_RE.test(f.name) ? null : await deflateRaw(raw);
     const method = comp ? 8 : 0, data = comp || raw;
     const crc = crc32(raw);
     const lh = new Uint8Array(30 + name.length), lv = new DataView(lh.buffer);
@@ -517,8 +535,15 @@ async function fetchDetail(id) {
   } catch {}
   return j;
 }
+const isChatGptFileId = id => /^file[-_][A-Za-z0-9_-]{6,}$/.test(String(id || '').trim());
 async function fetchAttachment(fileId) {
-  const r = await api(`/backend-api/files/${encodeURIComponent(fileId)}/download`, {}, 2);
+  const cleanId = String(fileId || '').replace(/^(?:file-service|sediment):\/\//i, '').split('/')[0].trim();
+  if (!isChatGptFileId(cleanId)) throw new Error('无效的文件 ID：' + cleanId);
+  let r = await api(`/backend-api/files/${encodeURIComponent(cleanId)}/download`, {}, 2);
+  if (r.status === 404 && cleanId.startsWith('file_')) {
+    const r2 = await api(`/backend-api/files/download/${encodeURIComponent(cleanId)}?postprocess=false`, {}, 1);
+    if (r2.ok) r = r2;
+  }
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
   const ct = r.headers.get('content-type') || '';
   const cd = r.headers.get('content-disposition') || '';
@@ -526,7 +551,7 @@ async function fetchAttachment(fileId) {
     const j = await r.json();
     const next = j.download_url || j.url;
     if (!next || !/^https?:\/\//i.test(next)) throw new Error('下载接口未返回有效文件地址');
-    const fr = await (GEMINI.origFetch || fetch)(next, { credentials: 'include' });
+    const fr = await fetchSignedOrDirect(next, GEMINI.origFetch || fetch);
     if (!fr.ok) throw new Error(`下载链接 HTTP ${fr.status}`);
     const bytes = new Uint8Array(await fr.arrayBuffer());
     if (!bytes.length) throw new Error('下载文件为空');
@@ -540,8 +565,12 @@ async function fetchAttachment(fileId) {
 /* ---------- 对话解析与格式化 ---------- */
 const fidOfPart = p => {
   const ptr = p?.image_asset_pointer?.asset_pointer || p?.asset_pointer || '';
-  if (/^(file-service:\/\/|file-)/.test(String(ptr))) return String(ptr).replace(/^file-service:\/\//, '').split('/').pop();
-  if (p?.file_id && !/^https?:/i.test(p.file_id)) return String(p.file_id);
+  const s = String(ptr || '').trim();
+  if (/^(?:file-service|sediment):\/\/file[-_][A-Za-z0-9_-]{6,}/i.test(s)) {
+    return s.replace(/^(?:file-service|sediment):\/\//i, '').split('/')[0];
+  }
+  if (isChatGptFileId(s)) return s;
+  if (p?.file_id && isChatGptFileId(p.file_id)) return String(p.file_id).trim();
   return '';
 };
 function applyGenRefs(text, genMap, genDir, sandboxMap) {
@@ -671,8 +700,8 @@ function collectGeneratedFiles(detail, chain) {
     const m = node?.message;
     if (!m || m.author?.role !== 'assistant' || m.metadata?.is_visually_hidden_from_conversation) continue;
     for (const a of (m.metadata?.attachments || [])) {
-      const id = a?.id && !/^https?:/i.test(a.id) ? String(a.id).replace(/^file-service:\/\//, '').split('/').pop() : '';
-      if (id) addNode({ fileId: id, keys: [a.id, id], name: a.name || a.file_name || '', mime: a.mime_type || '', kind: 'file' });
+      const rawId = a?.id && !/^https?:/i.test(a.id) ? String(a.id).replace(/^(?:file-service|sediment):\/\//i, '').split('/')[0].trim() : '';
+      if (isChatGptFileId(rawId)) addNode({ fileId: rawId, keys: [a.id, rawId], name: a.name || a.file_name || '', mime: a.mime_type || '', kind: 'file' });
       else if (a?.name && (a.url || a.download_url)) addNode({ url: a.url || a.download_url, name: a.name, mime: a.mime_type || '', kind: 'file' });
     }
     const content = m.content;
@@ -698,26 +727,35 @@ function collectGeneratedFiles(detail, chain) {
   }
   return list;
 }
-function collectAttachments(detail) {
+/* 仅从主线可见消息中提取合法可下载的 ChatGPT 附件 ID（杜绝遍历隐藏搜索/引用/工具节点与误抓 p.id 导致上千个假文件 404） */
+function collectAttachments(detail, chainArg = null, opts = {}) {
   const list = [], seen = new Set();
-  const visit = node => {
+  const chain = Array.isArray(chainArg) ? chainArg : conversationChain(detail).chain;
+  const skipTypes = new Set(['thoughts', 'reasoning_recap', 'tool_uses', 'tether_browsing_display', 'browsing']);
+  for (const node of chain) {
     const m = node?.message;
-    if (!m) return;
+    if (!m || m.metadata?.is_visually_hidden_from_conversation) continue;
+    const role = m.author?.role || '';
+    if (role !== 'user' && role !== 'assistant') continue;
+    if (opts.excludeAssistant && role === 'assistant') continue;
+    const ct = m.content?.content_type || m.content?.type || '';
+    if (skipTypes.has(ct)) continue;
     for (const a of (m.metadata?.attachments || [])) {
-      if (a?.id && !seen.has(a.id)) {
-        seen.add(a.id);
-        list.push({ id: a.id, name: a.name || a.file_name || a.id, mime: a.mime_type || '' });
+      const id = a?.id ? String(a.id).replace(/^(?:file-service|sediment):\/\//i, '').split('/')[0].trim() : '';
+      if (isChatGptFileId(id) && !seen.has(id)) {
+        seen.add(id);
+        list.push({ id, name: a.name || a.file_name || id, mime: a.mime_type || '' });
       }
     }
     for (const p of (m.content?.parts || [])) {
-      const fid = p?.asset_pointer ? p.asset_pointer.split('/').pop() : (p?.file_id || p?.id);
-      if (fid && !seen.has(fid)) {
+      if (!p || typeof p === 'string') continue;
+      const fid = fidOfPart(p);
+      if (isChatGptFileId(fid) && !seen.has(fid)) {
         seen.add(fid);
-        list.push({ id: fid, name: p?.name || fid, mime: p?.content_type || '' });
+        list.push({ id: fid, name: p?.name || p?.metadata?.name || fid, mime: p?.mime_type || '' });
       }
     }
-  };
-  if (detail.mapping) for (const k in detail.mapping) visit(detail.mapping[k]);
+  }
   return list;
 }
 function frontmatter(c) {
@@ -1992,7 +2030,7 @@ setHTML(root, `
 :host([data-dock="toolbar"][data-dragged="1"]) #panel{transform:none}
 #panel{position:fixed;width:min(820px,calc(100vw - 36px));max-width:calc(100vw - 20px);height:min(740px,calc(100vh - 84px));background:#131a26;border:1px solid #2b384d;border-radius:16px;box-shadow:0 28px 80px rgba(0,0,0,.68),0 0 0 1px rgba(255,255,255,.04) inset;display:flex;flex-direction:column;overflow:hidden}
 #panel[hidden]{display:none}
-#optPanel[hidden],#pause[hidden],#cancel[hidden]{display:none !important}
+#optPanel[hidden],#pause[hidden],#cancel[hidden],#redownload[hidden]{display:none !important}
 /* 区域 1：统一顶栏（标题 + 主模式切换 + 快捷操作，单排 50px） */
 header{position:relative;padding:9px 14px;background:#182131;border-bottom:1px solid #283548;display:flex;align-items:center;gap:10px;cursor:move;user-select:none;flex:0 0 auto}
 header b{font-size:.98em;font-weight:700;letter-spacing:.2px;white-space:nowrap}
@@ -2255,6 +2293,7 @@ button.onFilter:hover:not(:disabled){background:#1d4ed8;border-color:#1d4ed8;col
     <div class="row" id="actionRow">
       <button class="sm" id="optBtn" aria-expanded="false" title="展开或收起格式、打包与日期筛选">导出选项 ▾</button>
       <div id="summary">将导出 <b>0</b> 条 · MD · 4 并发</div>
+      <button class="sm" id="redownload" hidden title="浏览器拦截自动下载时，点此立即保存刚才生成的 ZIP">⬇ 保存 ZIP</button>
       <button class="sm" id="pause" hidden disabled>暂停</button>
       <button class="sm" id="cancel" hidden disabled>取消</button>
       <button class="cta" id="start">开始导出</button>
@@ -2796,9 +2835,12 @@ async function platformConversation(meta, attPrefix, concurrency = 1, opt = {}) 
   }
   const detail = await fetchDetail(meta.id);
   const chainInfo = conversationChain(detail);
-  const atts = wantAtt ? collectAttachments(detail) : [];
+  const downloadedIds = new Set();
+  /* 若同时勾选附件与模型输出文件，附件只取用户上传，避免将模型生成文件重复下载两遍 */
+  const atts = wantAtt ? collectAttachments(detail, chainInfo.chain, { excludeAssistant: wantGen }) : [];
   for (const a of atts) {
     await checkPause();
+    downloadedIds.add(a.id);
     const fname = uniquePath(safeName(a.name), attUsed);
     try {
       const r = await fetchAttachment(a.id);
@@ -2815,6 +2857,8 @@ async function platformConversation(meta, attPrefix, concurrency = 1, opt = {}) 
       await checkPause();
       const it = items[i];
       if (!it.fileId && !it.url && it.kind === 'sandbox') continue;
+      if (it.fileId && downloadedIds.has(it.fileId)) continue;
+      if (it.fileId) downloadedIds.add(it.fileId);
       try {
         const bin = it.data != null
           ? { bytes: it.data, mime: it.mime || '', name: it.name || '' }
@@ -2983,6 +3027,8 @@ async function doExport({ retry = false, confirmed = false, ids = null } = {}) {
   state.backoff = 1; state.concurrencyCap = 99; state.startTime = Date.now();
   state.zipFiles = []; state.merged = []; state.failures = []; state.qualityWarnings = [];
   state.genFileCount = 0; state.fileWarnings = []; state.doneCount = 0; state.totalCount = list.length;
+  state.lastZip = null;
+  if ($('redownload')) $('redownload').hidden = true;
   $('start').disabled = true; $('pause').disabled = false; $('cancel').disabled = false;
   $('pause').hidden = false; $('cancel').hidden = false;
   $('cancel').textContent = '取消';
@@ -3121,7 +3167,13 @@ async function doExport({ retry = false, confirmed = false, ids = null } = {}) {
       }, null, 2)
     });
     const blob = await createZip(state.zipFiles);
-    dl(blob, `${PLATFORM}-${isFiles ? 'files' : 'export'}-${stamp}.zip`);
+    const zipName = `${PLATFORM}-${isFiles ? 'files' : 'export'}-${stamp}.zip`;
+    state.lastZip = { blob, name: zipName };
+    if ($('redownload')) {
+      $('redownload').textContent = `⬇ 保存 ZIP (${(blob.size / 1048576).toFixed(1)}MB)`;
+      $('redownload').hidden = false;
+    }
+    dl(blob, zipName);
     markExported(records.filter(r => r.ok).map(r => r.id));
     renderList();
     if (state.failures.length) {
@@ -3131,11 +3183,15 @@ async function doExport({ retry = false, confirmed = false, ids = null } = {}) {
         (state.failures.length > 20 ? `<div>… 其余 ${state.failures.length - 20} 条详见 ZIP 内 _export-report.json</div>` : ''));
       $('failBox').classList.add('show');
     } else { state.retryIds = null; $('failBox').classList.remove('show'); }
-    const qTxt = state.qualityWarnings.length ? `，${state.qualityWarnings.length} 条内容有质量提示（详见 _export-report.json）` : '';
+    const qTxt = state.qualityWarnings.length ? `，${state.qualityWarnings.length} 条内容有质量提示` : '';
     const fTxt = state.genFileCount ? `，含 ${state.genFileCount} 个模型输出文件` : '';
-    const wTxt = state.fileWarnings.length ? `，${state.fileWarnings.length} 个文件下载失败（详见 _export-report.json）` : '';
+    let wTxt = '';
+    if (state.fileWarnings.length) {
+      const topReason = state.fileWarnings[0]?.reason || '下载失败';
+      wTxt = `，${state.fileWarnings.length} 个文件跳过（如 ${topReason}，详见 _export-report.json）`;
+    }
     const prefix = isFiles ? '模型文件导出完成' : '导出完成';
-    setStatus(`${prefix}：${state.totalCount - state.failures.length}/${state.totalCount} 条对话 · ${durationSec} 秒 · ZIP ${(blob.size / 1048576).toFixed(2)} MB${fTxt}${wTxt}${state.failures.length ? `，${state.failures.length} 条失败可点「仅重试失败项」` : ''}${qTxt}`, (state.failures.length || state.fileWarnings.length) ? 'warn' : 'ok');
+    setStatus(`${prefix}：${state.totalCount - state.failures.length}/${state.totalCount} 条 · ${durationSec} 秒 · ZIP ${(blob.size / 1048576).toFixed(2)} MB${fTxt}${wTxt}（若未自动保存请点「⬇ 保存 ZIP」）${qTxt}`, (state.failures.length || state.fileWarnings.length) ? 'warn' : 'ok');
   } catch (e) {
     setStatus(e.message === '__CANCELLED__' ? '已取消导出（未生成 ZIP，已完成的对话未打包）' : '导出失败：' + e.message, 'err');
   } finally {
@@ -3307,6 +3363,11 @@ updateSummary();
 if (PLATFORM === 'gemini' && state.mainMode === 'files') drDetect(true);
 $('scan').onclick = () => doScan(false);
 $('start').onclick = () => doExport();
+if ($('redownload')) $('redownload').onclick = () => {
+  if (!state.lastZip) return;
+  dl(state.lastZip.blob, state.lastZip.name);
+  toast('已重新触发保存：' + state.lastZip.name);
+};
 $('confirmYes').onclick = () => doExport({ confirmed: true });
 $('confirmNo').onclick = () => { $('confirmBar').classList.remove('show'); $('confirmText').textContent = ''; setStatus('已返回，可调整范围或选项后重新开始'); };
 $('retryFail').onclick = () => doExport({ retry: true });
@@ -3371,7 +3432,7 @@ document.addEventListener('keydown', e => {
 })();
 
 window.__CBE2__ = {
-  PLATFORM, parseDetail, renderFormat, createZip, collectAttachments, extractContent, cleanText,
+  PLATFORM, parseDetail, renderFormat, createZip, collectAttachments, isChatGptFileId, fidOfPart, fetchSignedOrDirect, extractContent, cleanText,
   conversationChain, collectGeneratedFiles, collectGeminiMedia, fetchAttachment, fetchBinary,
   genFileName, mdFileRef, applyGenRefs, extFromMime, decodeDataUrl, platformConversation,
   geminiDecode, geminiExtractBlocks, geminiToConversation, geminiFetchConversation, geminiListConversations, geminiCall, gResolveDoc,

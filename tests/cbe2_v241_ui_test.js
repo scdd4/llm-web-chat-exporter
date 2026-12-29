@@ -62,7 +62,7 @@ function makeShim(hostname, fetchImpl) {
 (async () => {
   const fetchNew = async url => {
     if (String(url).includes('cbe.user.js')) {
-      return new Response('// ==UserScript==\n// @version      3.0.1\n// ==/UserScript==', { status: 200 });
+      return new Response('// ==UserScript==\n// @version      3.0.2\n// ==/UserScript==', { status: 200 });
     }
     return new Response('not found', { status: 404 });
   };
@@ -71,22 +71,22 @@ function makeShim(hostname, fetchImpl) {
   if (!/<button id="fab"[^>]*><span aria-hidden="true">⇩<\/span><span>导出<\/span><\/button>/.test(h))
     throw new Error('FAB 文案不是「⇩ 导出」');
   if (/<span class="ver">/.test(h)) throw new Error('仍存在 .ver 徽章');
-  if (!/<div class="row" id="footMeta">[\s\S]*?<span id="footBadge"[^>]*><span class="fv">v3\.0\.0<\/span><button id="checkUpdate"/.test(h))
+  if (!/<div class="row" id="footMeta">[\s\S]*?<span id="footBadge"[^>]*><span class="fv">v3\.0\.1<\/span><button id="checkUpdate"/.test(h))
     throw new Error('面板右下角版本号/检查更新按钮未正确渲染');
   if (/id="cornerBadge"/.test(h)) throw new Error('仍存在屏幕左下角旧角标');
-  if (s1.api.CBE_VERSION !== '3.0.0') throw new Error('CBE_VERSION 不一致');
-  if (s1.api.cmpSemver('3.0.1', '3.0.0') !== 1 || s1.api.cmpSemver('3.0.0', '3.0.0') !== 0 || s1.api.cmpSemver('2.5.2', '3.0.0') !== -1)
+  if (s1.api.CBE_VERSION !== '3.0.1') throw new Error('CBE_VERSION 不一致');
+  if (s1.api.cmpSemver('3.0.2', '3.0.1') !== 1 || s1.api.cmpSemver('3.0.1', '3.0.1') !== 0 || s1.api.cmpSemver('3.0.0', '3.0.1') !== -1)
     throw new Error('版本比较错误');
   await s1.api.checkScriptUpdate();
   const msg1 = s1.elements.get('toast').textContent;
-  if (!msg1.includes('发现新版本 v3.0.1')) throw new Error('新版本提示异常: ' + msg1);
+  if (!msg1.includes('发现新版本 v3.0.2')) throw new Error('新版本提示异常: ' + msg1);
   if (!s1.opened.some(a => a[0] === s1.api.UPDATE_URL)) throw new Error('发现新版本时未打开更新地址');
   if (s1.elements.get('checkUpdate').disabled !== false) throw new Error('检查按钮未恢复可用');
 
-  const fetchSame = async () => new Response('// @version      3.0.0', { status: 200 });
+  const fetchSame = async () => new Response('// @version      3.0.1', { status: 200 });
   const s2 = makeShim('gemini.google.com', fetchSame);
   await s2.api.checkScriptUpdate();
-  if (!s2.elements.get('toast').textContent.includes('当前已是最新版本 v3.0.0'))
+  if (!s2.elements.get('toast').textContent.includes('当前已是最新版本 v3.0.1'))
     throw new Error('同版本提示异常: ' + s2.elements.get('toast').textContent);
   if (s2.opened.length) throw new Error('同版本不应打开新标签');
 
@@ -97,6 +97,6 @@ function makeShim(hostname, fetchImpl) {
     throw new Error('降级提示异常: ' + s3.elements.get('toast').textContent);
   if (!s3.opened.some(a => a[0] === s3.api.UPDATE_URL)) throw new Error('降级时未打开更新地址');
 
-  console.log('[UI 角标/检查更新] OK：按钮「导出」、面板右下角 v3.0.0 + 检查更新、3 种更新分支');
-  console.log('ALL PASS v3.0.0');
+  console.log('[UI 角标/检查更新] OK：按钮「导出」、面板右下角 v3.0.1 + 检查更新、3 种更新分支');
+  console.log('ALL PASS v3.0.1');
 })().catch(e => { console.error('FAIL:', e.message); process.exit(1); });

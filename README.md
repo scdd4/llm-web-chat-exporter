@@ -2,7 +2,7 @@
 
 面向 **ChatGPT** 与 **Gemini** 网页端的油猴用户脚本：直连浏览器已登录会话，批量导出对话正文、模型生成文件与纯净 Deep Research 报告。全程在浏览器本地处理，零第三方依赖、不上传用户数据。
 
-- 当前版本：**v3.0.0**
+- 当前版本：**v3.0.1**
 - 作者：**Sine**
 - 许可：**MIT**（见 [LICENSE](LICENSE)，任何人可自由安装、使用、分发与部署）
 - 兼容管理器：**暴力猴（Violentmonkey）**、**篡改猴（Tampermonkey）**
@@ -57,6 +57,7 @@ v3.0.0 全新重构为「双栏宽阔工作区 + 浮层选项」设计，彻底�
 
 ```bash
 node --check ChatGPT会话批量导出.user.js
+node tests/cbe2_v301_download_fix_test.js
 node tests/cbe2_v251_dr_targeting_test.js
 node tests/cbe2_v248_ui_polish_test.js
 node tests/cbe2_v241_ui_test.js
@@ -89,7 +90,7 @@ python tools/publish_userscript.py           # 远端备份 + .tmp/mv 原子发�
 
 ## 版本历史与开发记录
 
-- [CHANGELOG.md](CHANGELOG.md)：按真实迭代时间、版本号与源码哈希重建的 29 次发布记录（v1.0.0 → v3.0.0），每次提交对应一个真实发布版本及其定稿源码。
+- [CHANGELOG.md](CHANGELOG.md)：按真实迭代时间、版本号与源码哈希重建的 30 次发布记录（v1.0.0 → v3.0.1），每次提交对应一个真实发布版本及其定稿源码。
 - [docs/对话历史记录.md](docs/对话历史记录.md)：全部历史真实需求与指令的时间线及版本对照。
 
 数据来源：本对话历史（49 条用户侧消息、1369 次工具调用）与本地文件历史备份（501 个快照条目，其中 325 份为主脚本逐次源码快照）。

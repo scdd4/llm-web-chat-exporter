@@ -126,7 +126,7 @@ const api = fn(win, document, location, mkStore(), mkStore(),
   AbortController, undefined);
 
 (async () => {
-  assert.strictEqual(api.CBE_VERSION, '3.0.0');
+  assert.strictEqual(api.CBE_VERSION, '3.0.1');
 
   // ── 1) 核心 Bug 复现与修复：对话含真实 DR 报告 + 最新普通聊天追问回复，绝不误导出最新回复 ──
   const convWithFollowup = {
@@ -264,5 +264,5 @@ const api = fn(win, document, location, mkStore(), mkStore(),
   assert(fileMd.includes('title: "2026 年大模型长上下文机制深度研究报告"'), '文件模式导出的 DR 报告应包含纯净 frontmatter');
 
   console.log('[DR 精准定位与文件导出整合] OK：DR 归属文件模式、拦截最新聊天误导、专用面板优先、嵌套块无损、多报告切换、缓存防污染、<ol>/行内代码修复');
-  console.log('ALL PASS v3.0.0');
+  console.log('ALL PASS v3.0.1');
 })().catch(e => { console.error('FAIL:', e.stack || e.message); process.exit(1); });

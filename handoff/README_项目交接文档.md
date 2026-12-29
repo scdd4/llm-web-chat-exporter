@@ -1,6 +1,6 @@
 # 《项目交接文档》—— 大模型网页端对话导出（llm-export）
 
-> 盘点与更新：2026-12-30（对应版本 **v3.0.0**）
+> 盘点与更新：2026-12-30（对应版本 **v3.0.1**）
 > 核实依据：本地源码、回归测试集、加固版发布脚本、线上 HTTPS 实时端点。
 > **安全声明**：本文档已完整脱敏，不包含任何真实公网 IP、密码、私钥或生产 Token；敏感配置统一以 `.env.example` 占位说明。
 
@@ -12,7 +12,7 @@
 | --- | --- |
 | 项目名称 | **大模型网页端对话导出**（脚本 `@name`；仓库名 `llm-web-chat-exporter`；源文件名 `ChatGPT会话批量导出.user.js`） |
 | 项目代号（短 ID） | **`llm-export`**（与个人主页 `/projects.js` 中条目 `id` 一致） |
-| 当前版本 | **v3.0.0**（脚本头 `@version 3.0.0`、源码 `CBE_VERSION = '3.0.0'` 与线上 `https://sine.yn.cn/userscript/cbe.user.js` 逐字节一致） |
+| 当前版本 | **v3.0.1**（脚本头 `@version 3.0.1`、源码 `CBE_VERSION = '3.0.1'` 与线上 `https://sine.yn.cn/userscript/cbe.user.js` 逐字节一致） |
 | 开发状态 | **已可用（live）** —— MIT 开源公开分发，支持暴力猴（Violentmonkey）与篡改猴（Tampermonkey） |
 | 一句话简介（≤40 字） | 批量导出 ChatGPT 与 Gemini 对话、模型生成文件与纯净 Deep Research 报告 |
 | 技术标签 | `UserScript`、`ChatGPT`、`Gemini`、`MIT`、`零依赖` |
@@ -38,23 +38,23 @@
 - [x] **纯静态离线解析页（`examples/ChatGPT对话批量导出工具.html`）** —— 已托管于 `/userscript/offline-export.html`，免装插件解析 ChatGPT 官方导出包
 - [x] **运维发布脚本（`tools/publish_userscript.py`）** —— 管理员本机 CLI（备份 + `.tmp/mv` 原子上传 + 只读 Caddy 检查）
 
-**仓库交付物清单（v3.0.0）**
+**仓库交付物清单（v3.0.1）**
 
 | 角色 | 仓库路径 | 线上 URL / 服务器路径 | 说明 |
 | --- | --- | --- | --- |
-| 油猴主脚本 | `ChatGPT会话批量导出.user.js` | `https://sine.yn.cn/userscript/cbe.user.js`<br>`/opt/openremote/userscripts/cbe.user.js` | 单文件 ES2020，无构建步骤；LF 大小 `189,730 B`（SHA256 `484bdc9cc242...`） |
+| 油猴主脚本 | `ChatGPT会话批量导出.user.js` | `https://sine.yn.cn/userscript/cbe.user.js`<br>`/opt/openremote/userscripts/cbe.user.js` | 单文件 ES2020，无构建步骤；LF 大小 `193,281 B`（SHA256 `36cb6ab5737c...`） |
 | 一键安装页 | `install.html` | `https://sine.yn.cn/userscript/install.html`<br>`/opt/openremote/userscripts/install.html` | 自动读取线上 `@version`，兼容暴力猴 / 篡改猴；LF 大小 `6,385 B` |
 | 离线解析工具 | `examples/ChatGPT对话批量导出工具.html` | `https://sine.yn.cn/userscript/offline-export.html`<br>`/opt/openremote/userscripts/offline-export.html` | 纯前端单文件，解析 ChatGPT 官方导出 ZIP / `conversations.json`；`40,078 B` |
 | 加固发布脚本 | `tools/publish_userscript.py` | 仅本机运行 | 全量 `.env`/环境变量、远端时间戳备份、`.tmp + mv` 原子替换、只读 Caddy 检查、`--check` 门禁 |
 | 交接文档与清单 | `handoff/` | 仓库公开脱敏版（唯一真源） | `README_项目交接文档.md`、`project_manifest.json`、`.env.example` |
-| 回归测试集 | `tests/cbe2_v*.js`、`tests/cbe2_make_harness.py` | 仅本机运行 | 6 组零依赖 Node 回归测试 + 本地模拟预览生成器 |
+| 回归测试集 | `tests/cbe2_v*.js`、`tests/cbe2_make_harness.py` | 仅本机运行 | 7 组零依赖 Node 回归测试 + 本地模拟预览生成器 |
 
 **油猴脚本关键元数据（不可随意修改 `@name` / `@namespace`）**
 
 ```text
 @name         大模型网页端对话导出
 @namespace    https://workbuddy.local/chatgpt-export
-@version      3.0.0
+@version      3.0.1
 @match        https://chatgpt.com/*
 @match        https://chat.openai.com/*
 @match        https://gemini.google.com/*
