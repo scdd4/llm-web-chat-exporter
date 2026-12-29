@@ -2,7 +2,7 @@
 
 面向 **ChatGPT** 与 **Gemini** 网页端的油猴用户脚本：直连浏览器已登录会话，批量导出对话正文、模型生成文件与纯净 Deep Research 报告。全程在浏览器本地处理，零第三方依赖、不上传用户数据。
 
-- 当前版本：**v2.4.9**
+- 当前版本：**v2.5.0**
 - 作者：**Sine**
 - 许可：**MIT**（见 [LICENSE](LICENSE)，任何人可自由安装、使用、分发与部署）
 - 兼容管理器：**暴力猴（Violentmonkey）**、**篡改猴（Tampermonkey）**
@@ -32,7 +32,10 @@
 
 ## 界面设计
 
-遵循渐进披露与唯一主操作原则：常驻区仅保留主流程，日期/高级筛选、列表更多筛选、导出选项、界面设置按需展开；绿色仅用于「开始导出」主 CTA，右下角保留版本号与「检查更新」。
+v2.5.0 采用「单层折叠 + 直观平铺」视觉设计：
+- **单层折叠**：将原有 4 个折叠层压缩为仅保留底部 **「导出选项 ▾」**（格式 / YAML 头 / 附件 / 模型输出文件 / 打包 / 并发），展开/收起同步箭头方向与无障碍状态。
+- **高频操作直观平铺**：日期筛选与「含归档 / 仅深度研究报告」平铺在范围区下方；搜索、仅未导出、排序、统计与「全选 / 清空」直接呈现在列表栏，减少冗余点击与视觉噪音。
+- **克制配色与清晰层级**：深海板岩层级表面、分段控件（蓝色主模式 / 蓝灰范围切换）、唯一绿色主 CTA「开始导出 / 导出模型文件」；顶栏保留「⚡ 当前对话」与「✕」（支持拖动与双击复位），右下角保留版本号与「检查更新」。
 
 ## 目录结构
 
@@ -40,9 +43,9 @@
 | --- | --- |
 | `ChatGPT会话批量导出.user.js` | 主用户脚本（可直接安装） |
 | `install.html` | 可下载的一键安装页（暴力猴 / 篡改猴通用，零依赖） |
-| `docs/README_项目交接文档.md` | 项目交接与技术核实文档（历史基线 v2.3.2，版本演进见 CHANGELOG） |
-| `docs/project_manifest.json` | 结构化项目清单 |
-| `docs/.env.example` | 发布环境变量模板（无真实凭据） |
+| `docs/README_项目交接文档.md` | 项目交接与技术核实文档（当前基线 v2.5.0；同步镜像至 `handoff/`） |
+| `docs/project_manifest.json` | 结构化项目清单（v2.5.0；同步镜像至 `handoff/`） |
+| `docs/.env.example` | 发布环境变量模板（无真实凭据；同步镜像至 `handoff/`） |
 | `docs/CHANGELOG_开发迭代记录.md` | 按真实版本、时间与源码快照重建的 25 次迭代记录 |
 | `docs/对话历史记录.md` | 按真实时间整理的 39 条本对话用户需求与版本对照 |
 | `tools/publish_userscript.py` | 将脚本发布到自有服务器的示例脚本（全量环境变量配置） |
@@ -75,16 +78,17 @@ python tests/cbe2_make_harness.py
 
 ```bash
 cp docs/.env.example .env   # 填写 ECS_HOST / ECS_USER / ECS_PASS（或 ECS_SSH_KEY）/ UPDATE_URL 等
-python tools/publish_userscript.py
+python tools/publish_userscript.py --check   # 本地只读校验版本号与元数据一致性
+python tools/publish_userscript.py           # 远端备份 + .tmp/mv 原子发布 + 线上哈希验收
 ```
 
-> 发布脚本会自动读取仓库根目录 `.env`（也可直接 export 同名环境变量，环境变量优先）；默认上传 `ChatGPT会话批量导出.user.js` → `ECS_REMOTE_DIR/cbe.user.js` 与 `install.html`；`ECS_REMOTE_DIR` 默认 `/opt/openremote/userscripts`；仅在设置 `ECS_CADDYFILE` + `UPDATE_DOMAIN` 时尝试自动补齐 Caddy 路由。
+> 发布脚本会自动读取仓库根目录 `.env`（也可直接 export 同名环境变量，环境变量优先）；发布前自动对远端既有文件做带时间戳备份（存于独立备份目录 `ECS_BACKUP_DIR`，避免暴露在静态站点下），采用 `.tmp + mv` 原子替换；仅在设置 `ECS_CADDYFILE` 时做只读路由检查，绝不自动改写 Caddyfile。
 
 **隐私与安全边界**：自动更新仅拉取脚本源码；导出全程在用户浏览器本地完成，脚本直接使用页面已登录会话访问 ChatGPT / Gemini 同源接口，不经过任何第三方中转或上传对话内容。请不要把 `.env`、私钥、服务器密码或 Token 提交到仓库。
 
 ## 版本历史与开发记录
 
-- [CHANGELOG.md](CHANGELOG.md)：按真实迭代时间、版本号与源码哈希重建的 25 次发布记录（v1.0.0 → v2.4.9），每次提交对应一个真实发布版本及其定稿源码。
+- [CHANGELOG.md](CHANGELOG.md)：按真实迭代时间、版本号与源码哈希重建的 26 次发布记录（v1.0.0 → v2.5.0），每次提交对应一个真实发布版本及其定稿源码。
 - [docs/CHANGELOG_开发迭代记录.md](docs/CHANGELOG_开发迭代记录.md)：同一份完整迭代记录的归档副本。
 - [docs/对话历史记录.md](docs/对话历史记录.md)：本对话全部 39 条真实需求与指令的时间线及版本对照。
 

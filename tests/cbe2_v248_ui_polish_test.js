@@ -47,7 +47,7 @@ function makeShim(hostname) {
     removeItem: k => store.delete(k), key: () => null, get length() { return store.size; }
   });
   const location = { hostname, origin: 'https://' + hostname, href: 'https://' + hostname + '/', pathname: '/' };
-  const fetchImpl = async () => new Response('// @version      2.4.9', { status: 200 });
+  const fetchImpl = async () => new Response('// @version      2.5.0', { status: 200 });
   const win = {
     fetch: fetchImpl, addEventListener() {}, open() {},
     WIZ_global_data: { SNlM0e: 'TOK', cfb2h: 'BL', FdrFJe: '999999' }
@@ -68,46 +68,45 @@ function makeShim(hostname) {
 (async () => {
   const s = makeShim('chatgpt.com');
   const h = s.html();
-  assert(s.api.CBE_VERSION === '2.4.9', '版本未升级');
+  assert(s.api.CBE_VERSION === '2.5.0', '版本未升级');
 
-  // 1) 渐进披露：低频区块默认折叠，平时仅显示主流程
-  for (const id of ['advPanel', 'listBar', 'optPanel', 'moreMenu']) {
-    assert(new RegExp('id="' + id + '"[^>]*\\bhidden\\b').test(h), id + ' 默认未折叠');
-  }
+  // 1) 单层折叠：仅保留 #optPanel 导出选项抽屉默认隐藏，其余 3 个旧折叠层与冗余控件彻底移除
+  assert(/id="optPanel"[^>]*\bhidden\b/.test(h), 'optPanel 默认未折叠');
   assert(/id="pause" hidden disabled/.test(h) && /id="cancel" hidden disabled/.test(h), '暂停/取消默认未隐藏');
-  assert(/#modeHint\{display:none !important\}/.test(h), '冗余模式提示未隐藏');
+  for (const removed of ['moreBtn', 'moreMenu', 'dockBtn', 'fontBtn', 'advBtn', 'advPanel', 'listBtn', 'listBar', 'listProj', 'selInv', 'modeHint']) {
+    assert(!new RegExp('id="' + removed + '"').test(h), '已移除的冗余控件仍存在 #' + removed);
+  }
   assert(!/入口：顶部绿色/.test(src), '首次引导横幅未移除');
 
-  // 2) 视觉层级：唯一主 CTA 为绿色，模式选中态与扫描按钮为蓝色系
+  // 2) 视觉层级：唯一主 CTA 为绿色，主模式选中态为蓝色，扫描按钮无 primary 抢焦点
   assert(/<button class="cta" id="start">/.test(h), '主按钮不是 cta');
   assert(/<button id="scan">扫描会话<\/button>/.test(h), '扫描按钮仍有 primary 高亮');
   assert(/<button class="sm ghost" id="quickCur"[^>]*>⚡ 当前对话<\/button>/.test(h), '顶栏快捷按钮未降噪');
   assert(/#mainMode \.tabs button\.on\{background:#2563eb/.test(h), '主模式选中色未统一');
 
-  // 3) 保留全部功能控件 ID（渐进披露不删功能）
-  const ids = ['fab', 'panelTitle', 'platBadge', 'quickCur', 'moreBtn', 'moreMenu', 'dockBtn', 'fontBtn', 'close',
+  // 3) 保留全部核心功能控件 ID（平铺筛选行 #filterRow 与精简选择条 #listMeta 直接可见）
+  const ids = ['fab', 'panelTitle', 'platBadge', 'quickCur', 'close',
     'mainMode', 'cfgTop', 'scopeTabs', 'refreshProj', 'projBox', 'projAll', 'projNone', 'projList',
-    'gemScope', 'convBox', 'convHint', 'convUrl', 'addConv', 'addCurrent', 'advBtn', 'advPanel', 'from', 'to',
-    'archived', 'drOnly', 'drBox', 'drDetect', 'drStatus', 'drMd', 'drPdf', 'drBatchMd', 'drBatchPdf',
-    'search', 'searchClear', 'onlyUndone', 'stat', 'listBtn', 'listBar', 'listProj', 'sortBy', 'selAll', 'selNone',
-    'selInv', 'list', 'summary', 'actionRow', 'optBtn', 'optPanel', 'fmtRow', 'fileOnlyRow', 'packRow', 'pack',
+    'gemScope', 'filterRow', 'from', 'to', 'archivedLabel', 'archived', 'drOnlyLabel', 'drOnly',
+    'convBox', 'convHint', 'convUrl', 'addConv', 'addCurrent',
+    'drBox', 'drDetect', 'drStatus', 'drMd', 'drPdf', 'drBatchMd', 'drBatchPdf',
+    'search', 'searchClear', 'onlyUndone', 'sortBy', 'listMeta', 'stat', 'selAll', 'selNone',
+    'list', 'summary', 'actionRow', 'optBtn', 'optPanel', 'fmtRow', 'fileOnlyRow', 'packRow', 'pack',
     'concurrency', 'pause', 'cancel', 'start', 'confirmBar', 'confirmNo', 'confirmYes', 'progRow', 'progText',
     'bar', 'failBox', 'retryFail', 'failClose', 'failList', 'footMeta', 'status', 'footBadge', 'checkUpdate',
     'preview', 'prevBody', 'toast'];
   for (const id of ids) assert(new RegExp('id="' + id + '"').test(h), '缺失控件 #' + id);
 
-  // 4) 折叠交互：点击切换 hidden 与 aria-expanded
-  for (const [btnId, panelId] of [['advBtn', 'advPanel'], ['listBtn', 'listBar'], ['optBtn', 'optPanel'], ['moreBtn', 'moreMenu']]) {
-    const btn = s.elements.get(btnId);
-    if (!s.elements.has(panelId)) s.elements.set(panelId, { hidden: true, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } });
-    const panel = s.elements.get(panelId);
-    panel.hidden = true;
-    btn.onclick({ stopPropagation() {} });
-    assert(panel.hidden === false && btn.attrs['aria-expanded'] === 'true', btnId + ' 展开失败');
-    btn.onclick({ stopPropagation() {} });
-    assert(panel.hidden === true && btn.attrs['aria-expanded'] === 'false', btnId + ' 收起失败');
-  }
+  // 4) 唯一折叠交互：点击「导出选项 ▾」切换 hidden、aria-expanded 与箭头文案
+  const btn = s.elements.get('optBtn');
+  if (!s.elements.has('optPanel')) s.elements.set('optPanel', { hidden: true, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } });
+  const panel = s.elements.get('optPanel');
+  panel.hidden = true;
+  btn.onclick();
+  assert(panel.hidden === false && btn.attrs['aria-expanded'] === 'true' && btn.textContent === '导出选项 ▴', 'optBtn 展开失败');
+  btn.onclick();
+  assert(panel.hidden === true && btn.attrs['aria-expanded'] === 'false' && btn.textContent === '导出选项 ▾', 'optBtn 收起失败');
 
-  console.log('[精简 UI] OK：渐进披露、唯一主 CTA、全功能保留、折叠交互正常');
-  console.log('ALL PASS v2.4.9');
+  console.log('[精简 UI] OK：单层折叠、平铺筛选与选择栏、唯一主 CTA、核心功能完整');
+  console.log('ALL PASS v2.5.0');
 })().catch(e => { console.error('FAIL:', e.message); process.exit(1); });

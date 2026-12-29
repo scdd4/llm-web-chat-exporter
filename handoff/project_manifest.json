@@ -1,0 +1,155 @@
+{
+  "id": "llm-export",
+  "title": "大模型网页端对话导出",
+  "card_title": "大模型网页端对话导出",
+  "version": "v2.5.0",
+  "status": "live",
+  "category": "userscript",
+  "summary": "批量导出 ChatGPT 与 Gemini 对话、模型生成文件与纯净 Deep Research 报告",
+  "description": "自动识别 ChatGPT 与 Gemini 网页端，支持「导出对话」与「导出模型生成的文件」双主模式及纯净 Deep Research 报告导出（MD/PDF）；v2.5.0 精简为单层折叠与平铺筛选栏，MIT 开源，兼容暴力猴与篡改猴，全程本地零依赖。",
+  "tags": [
+    "UserScript",
+    "ChatGPT",
+    "Gemini",
+    "MIT",
+    "零依赖"
+  ],
+  "access": "public_download_only",
+  "last_verified": "2026-12-29T11:35:00+08:00",
+  "docs": {
+    "readme": "handoff/README_项目交接文档.md",
+    "manifest": "handoff/project_manifest.json",
+    "env_example": "handoff/.env.example"
+  },
+  "route": {
+    "subpath": "/userscript/",
+    "install_url": "https://sine.yn.cn/userscript/install.html",
+    "entry_url": "https://sine.yn.cn/userscript/cbe.user.js",
+    "update_url": "https://sine.yn.cn/userscript/cbe.user.js",
+    "download_url": "https://sine.yn.cn/userscript/cbe.user.js",
+    "offline_tool_url": "https://sine.yn.cn/userscript/offline-export.html",
+    "subpath_ready": true,
+    "listen": "none (static file served by existing Caddy on 443; no new listener)",
+    "extra_ports": [],
+    "websocket": false,
+    "health_check": "GET https://sine.yn.cn/userscript/cbe.user.js & /userscript/install.html -> 200 (Cache-Control: no-cache, must-revalidate; Access-Control-Allow-Origin: *); /userscript/ -> 404",
+    "server_path": "/opt/openremote/userscripts/cbe.user.js",
+    "backup_dir": "/opt/openremote/userscripts-backups",
+    "caddy_route_file": "/opt/openremote/Caddyfile",
+    "caddy_route_snippet": "handle_path /userscript/* { root * /opt/openremote/userscripts; file_server; header Cache-Control \"no-cache, must-revalidate\"; header Access-Control-Allow-Origin \"*\" }"
+  },
+  "security": {
+    "public": true,
+    "auth_needed": false,
+    "csp_requirements": [
+      "static .user.js requires no auth or restrictive CSP on /userscript/*; keep Access-Control-Allow-Origin: * and Cache-Control: no-cache, must-revalidate",
+      "install.html and offline-export.html use inline CSS/JS; do not apply homepage strict script-src 'self' CSP on /userscript/*",
+      "userscript runtime injects inline <style> into closed Shadow DOM on chatgpt.com / gemini.google.com; all DOM writes use Trusted Types safeHTML/setHTML layer",
+      "no WebAssembly, no eval, no new Function, no Web Worker, no external CDN/fonts/APIs"
+    ]
+  },
+  "runtime": {
+    "stack": "Vanilla JavaScript single-file UserScript (ES2020, @grant none, Violentmonkey + Tampermonkey); publish CLI: Python 3 + paramiko; no build step",
+    "centos7_compatible": true,
+    "estimated_ram_mb": 0,
+    "estimated_disk_kb": 218,
+    "estimated_bandwidth_kbit_per_download": 1365,
+    "gpu_required": false,
+    "external_api_required": false,
+    "build_cmd": "node --check \"ChatGPT会话批量导出.user.js\" && python tools/publish_userscript.py --check",
+    "artifact_path": "ChatGPT会话批量导出.user.js",
+    "artifact_sha256_lf": "3b61671a1a65dae683abf6bce8421d42cb59e8d6c8f208675865dfa14f912589",
+    "artifact_size_bytes_lf": 170657,
+    "persist_paths": [
+      "/opt/openremote/userscripts/cbe.user.js",
+      "/opt/openremote/userscripts/install.html",
+      "/opt/openremote/userscripts/offline-export.html",
+      "/opt/openremote/userscripts-backups/",
+      "/opt/openremote/Caddyfile (handle_path /userscript/* route)"
+    ],
+    "node_version_verified": "v24.14.1",
+    "python_version_verified": "3.13.14",
+    "paramiko_version_verified": "5.0.0"
+  },
+  "homepage_actions": [
+    {
+      "label": "一键安装页",
+      "href": "/userscript/install.html",
+      "primary": true
+    },
+    {
+      "label": "介绍与教程",
+      "href": "/project/?id=llm-export",
+      "primary": false
+    },
+    {
+      "label": "GitHub",
+      "href": "https://github.com/scdd4/llm-web-chat-exporter",
+      "primary": false,
+      "external": true
+    }
+  ],
+  "homepage_card": {
+    "card_id": "llm-export",
+    "card_title": "大模型网页端对话导出",
+    "source_file": "/opt/sine-website/projects.js",
+    "status_label": "已发布",
+    "version_label": "v2.5.0",
+    "note": "v2.5.0 精简为单层折叠（仅保留导出选项）与平铺筛选栏；待上线发布后同步主页版本号至 v2.5.0。"
+  },
+  "artifacts": [
+    {
+      "role": "userscript (primary)",
+      "local_path": "ChatGPT会话批量导出.user.js",
+      "server_url": "https://sine.yn.cn/userscript/cbe.user.js",
+      "server_path": "/opt/openremote/userscripts/cbe.user.js",
+      "size_bytes_lf": 170657,
+      "sha256_lf": "3b61671a1a65dae683abf6bce8421d42cb59e8d6c8f208675865dfa14f912589"
+    },
+    {
+      "role": "one-click install page",
+      "local_path": "install.html",
+      "server_url": "https://sine.yn.cn/userscript/install.html",
+      "server_path": "/opt/openremote/userscripts/install.html",
+      "size_bytes_lf": 6385,
+      "sha256_lf": "bbcf264d4b4801718fcf4b30947302e68cc1a4a2515282dd8cbe6748c7b81bca"
+    },
+    {
+      "role": "offline HTML tool (live)",
+      "local_path": "examples/ChatGPT对话批量导出工具.html",
+      "server_url": "https://sine.yn.cn/userscript/offline-export.html",
+      "server_path": "/opt/openremote/userscripts/offline-export.html",
+      "size_bytes_lf": 40078,
+      "sha256_lf": "6a9e71a74a33924c137d8edf48f919608987fce60a2a8921d9c0393ec97edd08"
+    },
+    {
+      "role": "publish CLI (admin only, hardened)",
+      "local_path": "tools/publish_userscript.py",
+      "size_bytes_lf": 11468,
+      "sha256_lf": "5a7c98ccc202c47e2877a2761117abc6f5dbed2d2b127c8356a1e1f1837080f2",
+      "note": "Env/.env configured; remote timestamped backup outside webroot + atomic .tmp/mv upload + read-only Caddy check + --check gate"
+    }
+  ],
+  "env": {
+    "template": "handoff/.env.example: ECS_HOST, ECS_PORT, ECS_USER, ECS_PASS or ECS_SSH_KEY, ECS_REMOTE_DIR, ECS_BACKUP_DIR, ECS_CADDYFILE (read-only), UPDATE_URL, INSTALL_PAGE",
+    "current_script_reads": [
+      "ECS_HOST",
+      "ECS_PORT",
+      "ECS_USER",
+      "ECS_PASS",
+      "ECS_SSH_KEY",
+      "ECS_REMOTE_DIR",
+      "ECS_BACKUP_DIR",
+      "ECS_CADDYFILE",
+      "UPDATE_URL",
+      "INSTALL_PAGE"
+    ],
+    "secret_source": "Local untracked .env or session env (ECS_PASS / ECS_SSH_KEY); never commit values",
+    "secrets_in_repo": false
+  },
+  "todo": [
+    "Publish v2.5.0 to ECS once ECS_PASS or ECS_SSH_KEY is provided, then push main to GitHub and sync homepage projects.js",
+    "Migrate ECS publish authentication from password (ECS_PASS) to dedicated SSH key (ECS_SSH_KEY)",
+    "Track Let's Encrypt TLS certificate renewal on sine.yn.cn before 2027-03-24"
+  ]
+}
