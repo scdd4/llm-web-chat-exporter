@@ -12,7 +12,7 @@
 | --- | --- |
 | 项目名称 | **大模型网页端对话导出**（脚本 `@name`；仓库名 `llm-web-chat-exporter`；源文件名 `ChatGPT会话批量导出.user.js`） |
 | 项目代号（短 ID） | **`llm-export`**（与个人主页 `/projects.js` 中条目 `id` 一致） |
-| 当前版本 | **v2.5.0**（脚本头 `@version 2.5.0` 与源码 `CBE_VERSION = '2.5.0'` 一致；上线发布前线上为 `v2.4.9`） |
+| 当前版本 | **v2.5.0**（脚本头 `@version 2.5.0`、源码 `CBE_VERSION = '2.5.0'` 与线上 `https://sine.yn.cn/userscript/cbe.user.js` 逐字节一致） |
 | 开发状态 | **已可用（live）** —— MIT 开源公开分发，支持暴力猴（Violentmonkey）与篡改猴（Tampermonkey） |
 | 一句话简介（≤40 字） | 批量导出 ChatGPT 与 Gemini 对话、模型生成文件与纯净 Deep Research 报告 |
 | 技术标签 | `UserScript`、`ChatGPT`、`Gemini`、`MIT`、`零依赖` |

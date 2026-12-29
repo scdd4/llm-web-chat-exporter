@@ -15,7 +15,7 @@
     "零依赖"
   ],
   "access": "public_download_only",
-  "last_verified": "2026-12-29T11:35:00+08:00",
+  "last_verified": "2026-12-29T15:40:00+08:00",
   "docs": {
     "readme": "handoff/README_项目交接文档.md",
     "manifest": "handoff/project_manifest.json",
@@ -95,7 +95,7 @@
     "source_file": "/opt/sine-website/projects.js",
     "status_label": "已发布",
     "version_label": "v2.5.0",
-    "note": "v2.5.0 精简为单层折叠（仅保留导出选项）与平铺筛选栏；待上线发布后同步主页版本号至 v2.5.0。"
+    "note": "v2.5.0 已发布上线（单层折叠仅保留导出选项 + 平铺筛选栏），待网站管家同步主页 projects.js 版本号至 v2.5.0。"
   },
   "artifacts": [
     {
@@ -148,8 +148,7 @@
     "secrets_in_repo": false
   },
   "todo": [
-    "Publish v2.5.0 to ECS once ECS_PASS or ECS_SSH_KEY is provided, then push main to GitHub and sync homepage projects.js",
-    "Migrate ECS publish authentication from password (ECS_PASS) to dedicated SSH key (ECS_SSH_KEY)",
+    "Sync personal homepage /opt/sine-website/projects.js llm-export entry from v2.4.9 to v2.5.0",
     "Track Let's Encrypt TLS certificate renewal on sine.yn.cn before 2027-03-24"
   ]
 }
