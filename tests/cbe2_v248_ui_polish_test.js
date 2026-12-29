@@ -47,7 +47,7 @@ function makeShim(hostname) {
     removeItem: k => store.delete(k), key: () => null, get length() { return store.size; }
   });
   const location = { hostname, origin: 'https://' + hostname, href: 'https://' + hostname + '/', pathname: '/' };
-  const fetchImpl = async () => new Response('// @version      2.5.0', { status: 200 });
+  const fetchImpl = async () => new Response('// @version      2.5.1', { status: 200 });
   const win = {
     fetch: fetchImpl, addEventListener() {}, open() {},
     WIZ_global_data: { SNlM0e: 'TOK', cfb2h: 'BL', FdrFJe: '999999' }
@@ -68,7 +68,7 @@ function makeShim(hostname) {
 (async () => {
   const s = makeShim('chatgpt.com');
   const h = s.html();
-  assert(s.api.CBE_VERSION === '2.5.0', '版本未升级');
+  assert(s.api.CBE_VERSION === '2.5.1', '版本未升级');
 
   // 1) 单层折叠：仅保留 #optPanel 导出选项抽屉默认隐藏，其余 3 个旧折叠层与冗余控件彻底移除
   assert(/id="optPanel"[^>]*\bhidden\b/.test(h), 'optPanel 默认未折叠');
@@ -89,7 +89,7 @@ function makeShim(hostname) {
     'mainMode', 'cfgTop', 'scopeTabs', 'refreshProj', 'projBox', 'projAll', 'projNone', 'projList',
     'gemScope', 'filterRow', 'from', 'to', 'archivedLabel', 'archived', 'drOnlyLabel', 'drOnly',
     'convBox', 'convHint', 'convUrl', 'addConv', 'addCurrent',
-    'drBox', 'drDetect', 'drStatus', 'drMd', 'drPdf', 'drBatchMd', 'drBatchPdf',
+    'drBox', 'drDetect', 'drSelect', 'drStatus', 'drMd', 'drPdf', 'drBatchMd', 'drBatchPdf',
     'search', 'searchClear', 'onlyUndone', 'sortBy', 'listMeta', 'stat', 'selAll', 'selNone',
     'list', 'summary', 'actionRow', 'optBtn', 'optPanel', 'fmtRow', 'fileOnlyRow', 'packRow', 'pack',
     'concurrency', 'pause', 'cancel', 'start', 'confirmBar', 'confirmNo', 'confirmYes', 'progRow', 'progText',
@@ -108,5 +108,5 @@ function makeShim(hostname) {
   assert(panel.hidden === true && btn.attrs['aria-expanded'] === 'false' && btn.textContent === '导出选项 ▾', 'optBtn 收起失败');
 
   console.log('[精简 UI] OK：单层折叠、平铺筛选与选择栏、唯一主 CTA、核心功能完整');
-  console.log('ALL PASS v2.5.0');
+  console.log('ALL PASS v2.5.1');
 })().catch(e => { console.error('FAIL:', e.message); process.exit(1); });

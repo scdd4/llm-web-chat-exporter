@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         大模型网页端对话导出
 // @namespace    https://workbuddy.local/chatgpt-export
-// @version      2.5.0
-// @description  大模型网页端对话导出：自动识别 ChatGPT / Gemini，顶部可切换「导出对话」与「导出模型生成的文件」双主模式；支持按项目或逐条批量导出对话为 Markdown / HTML / JSON / TXT，或只打包生成图片、PPT/PDF/文档、音视频、纯净 Deep Research 报告与附件并生成文件清单。DR 报告仅导出报告正文与来源，不含提问与方案；优先从报告页面提取以规避占位链接。支持当前对话一键导出、内容预览、增量导出、设置记忆与质量自检，v2.5.0 精简为单层折叠（仅保留导出选项）与直观平铺筛选栏，面板右下角显示版本号与检查更新入口。兼容暴力猴与篡改猴，全程本地处理，零外部依赖。
+// @version      2.5.1
+// @description  大模型网页端对话导出：自动识别 ChatGPT / Gemini，顶部可切换「导出对话」与「导出模型生成的文件」双主模式；支持按项目或逐条批量导出对话为 Markdown / HTML / JSON / TXT，或只打包生成图片、PPT/PDF/文档、音视频、纯净 Deep Research 报告与附件并生成文件清单。DR 报告精准定位报告面板与 RPC 文档，绝不误导出最新普通聊天输出；支持多报告选择、嵌套块无损提取、SPA 切页自动刷新、单层折叠精简界面与面板右下角检查更新。兼容暴力猴与篡改猴，全程本地处理，零外部依赖。
 // @author       Sine
 // @match        https://chatgpt.com/*
 // @match        https://chat.openai.com/*
@@ -19,7 +19,7 @@
 const PLATFORM = /gemini\.google\.com/i.test(location.hostname) ? 'gemini' : 'chatgpt';
 const PLATFORM_LABEL = PLATFORM === 'gemini' ? 'Gemini' : 'ChatGPT';
 const TAG = '[大模型网页端对话导出]';
-const CBE_VERSION = '2.5.0';
+const CBE_VERSION = '2.5.1';
 const UPDATE_URL = 'https://sine.yn.cn/userscript/cbe.user.js';
 const FENCE = String.fromCharCode(96).repeat(3);
 const STORE_PREFIX = 'cbe2:detail:';
@@ -34,7 +34,7 @@ const state = {
   zipFiles: [], merged: null, failures: [], doneCount: 0, totalCount: 0,
   listLimit: 100, sortBy: 'updated_desc',
   startTime: 0, lastRun: null, retryIds: null, drag: null, dock: 'toolbar',
-  drReport: null, onlyUndone: false, doneIds: new Set(), scannedOnce: false, previewId: null,
+  drReport: null, drReports: [], lastChatId: null, onlyUndone: false, doneIds: new Set(), scannedOnce: false, previewId: null,
   genFileCount: 0, fileWarnings: [], mainMode: 'conversation', fileModeGen: true, fileModeAtt: false
 };
 
@@ -766,18 +766,23 @@ function mdToHtml(md) {
     ph.push(`<pre><code class="language-${lang}">${code}</code></pre>`);
     return `\u0000B${ph.length - 1}\u0000`;
   });
-  const inline = s => s
-    .replace(/`([^`]+)`/g, '<code>$1</code>')
-    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-    .replace(/\*([^*]+)\*/g, '<em>$1</em>')
-    .replace(/!\[([^\]]*)\]\((&lt;[^)]*?&gt;|[^)\s]+)\)/g, (_, alt, src) => `<img alt="${alt}" src="${src.replace(/^&lt;|&gt;$/g, '').replace(/&amp;/g, '&')}" style="max-width:100%">`)
-    .replace(/\[([^\]]+)\]\((&lt;[^)]*?&gt;|https?:\/\/[^)\s]+|(?:generated|attachments)\/[^)\s]+)\)/g, (_, label, href) => {
-      const h = href.replace(/^&lt;|&gt;$/g, '').replace(/&amp;/g, '&');
-      return `<a href="${esc(h)}"${/^https?:\/\//i.test(h) ? ' target="_blank" rel="noopener"' : ''}>${label}</a>`;
-    });
-  const blocks = []; let buf = [], inList = false, inQuote = false, inTable = false;
+  const inline = s => {
+    const codes = [];
+    const saved = s.replace(/`([^`]+)`/g, (_, c) => { codes.push(`<code>${c}</code>`); return `\u0000C${codes.length - 1}\u0000`; });
+    return saved
+      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+      .replace(/\*([^*]+)\*/g, '<em>$1</em>')
+      .replace(/!\[([^\]]*)\]\((&lt;[^)]*?&gt;|[^)\s]+)\)/g, (_, alt, src) => `<img alt="${alt}" src="${src.replace(/^&lt;|&gt;$/g, '').replace(/&amp;/g, '&')}" style="max-width:100%">`)
+      .replace(/\[([^\]]+)\]\((&lt;[^)]*?&gt;|https?:\/\/[^)\s]+|(?:generated|attachments)\/[^)\s]+)\)/g, (_, label, href) => {
+        const h = href.replace(/^&lt;|&gt;$/g, '').replace(/&amp;/g, '&');
+        return `<a href="${esc(h)}"${/^https?:\/\//i.test(h) ? ' target="_blank" rel="noopener"' : ''}>${label}</a>`;
+      })
+      .replace(/\u0000C(\d+)\u0000/g, (_, i) => codes[+i]);
+  };
+  const blocks = []; let buf = [], inList = false, inOl = false, inQuote = false, inTable = false;
   const flush = () => {
     if (inList) { blocks.push('</ul>'); inList = false; }
+    if (inOl) { blocks.push('</ol>'); inOl = false; }
     if (inQuote) { blocks.push('</blockquote>'); inQuote = false; }
     if (inTable) { blocks.push('</tbody></table>'); inTable = false; }
     if (buf.length) { blocks.push(`<p>${buf.map(inline).join('<br>')}</p>`); buf = []; }
@@ -788,23 +793,28 @@ function mdToHtml(md) {
     let m;
     if ((m = line.match(/^(#{1,6})\s+(.*)$/))) { flush(); blocks.push(`<h${m[1].length}>${inline(m[2])}</h${m[1].length}>`); continue; }
     if (/^\s*[-*+]\s+/.test(line)) {
-      if (inQuote || inTable) flush();
+      if (inOl || inQuote || inTable) flush();
       if (!inList) { blocks.push('<ul>'); inList = true; }
       blocks.push(`<li>${inline(line.replace(/^\s*[-*+]\s+/, ''))}</li>`); continue;
     }
+    if (/^\s*\d+\.\s+/.test(line)) {
+      if (inList || inQuote || inTable) flush();
+      if (!inOl) { blocks.push('<ol>'); inOl = true; }
+      blocks.push(`<li>${inline(line.replace(/^\s*\d+\.\s+/, ''))}</li>`); continue;
+    }
     if (/^>\s?/.test(line)) {
-      if (inList || inTable) flush();
+      if (inList || inOl || inTable) flush();
       if (!inQuote) { blocks.push('<blockquote>'); inQuote = true; }
       blocks.push(inline(line.replace(/^>\s?/, ''))); continue;
     }
     if (/^\|.*\|$/.test(line)) {
       if (/^\|[\s:|-]+\|$/.test(line)) continue;
-      if (inList || inQuote) flush();
+      if (inList || inOl || inQuote) flush();
       if (!inTable) { blocks.push('<table><tbody>'); inTable = true; }
       blocks.push('<tr>' + line.split('|').slice(1, -1).map(c => `<td>${inline(c.trim())}</td>`).join('') + '</tr>'); continue;
     }
     if (/^---+$/.test(line.trim())) { flush(); blocks.push('<hr>'); continue; }
-    if (inList || inQuote || inTable) flush();
+    if (inList || inOl || inQuote || inTable) flush();
     buf.push(line);
   }
   flush();
@@ -1184,6 +1194,15 @@ const drIsPlaceholder = s => {
   if (/^https?:\/\/(?:www\.)?googleusercontent\.com\/deep_research/i.test(t) && t.length < 500) return true;
   return /^https?:\/\/\S+$/i.test(t) && t.length < 300;
 };
+/* 判定文本是否仅为研究计划 / 确认卡片（避免把研究方案当成报告正文） */
+const drLooksLikePlan = s => {
+  const t = drNorm(s);
+  if (!t || t.length > 3500) return false;
+  const planSignal = /这是主要的研究方案|如果你需要更新，请告诉我|Start research|Edit plan|Before answering your request,\s*I'm starting by constructing a comprehensive research plan|研究方案如下|以下是研究计划/i.test(t);
+  if (!planSignal) return false;
+  const headingCount = (String(s || '').match(/^#{1,3}\s+/gm) || []).length;
+  return headingCount < 4 || t.length < 1800;
+};
 /* 在 DR 文档结构内递归寻找真正的 Markdown 正文（部分响应把正文放在 [4] 以外的槽位） */
 function drFindMarkdownInDoc(d) {
   const cands = [];
@@ -1191,7 +1210,7 @@ function drFindMarkdownInDoc(d) {
     if (depth > 6 || v == null) return;
     if (typeof v === 'string') {
       const t = v.trim();
-      if (t.length > 200 && !drIsPlaceholder(t) && (/^#{1,6}\s+/.test(t) || /^#{1,6}\s+/m.test(t))) cands.push(t);
+      if (t.length > 200 && !drIsPlaceholder(t) && !drLooksLikePlan(t) && (/^#{1,6}\s+/.test(t) || /^#{1,6}\s+/m.test(t))) cands.push(t);
       return;
     }
     if (Array.isArray(v)) for (let i = 0; i < Math.min(v.length, 40); i++) walk(v[i], depth + 1);
@@ -1200,7 +1219,7 @@ function drFindMarkdownInDoc(d) {
   return cands.sort((a, b) => b.length - a.length)[0] || '';
 }
 /* 一条轮次：t[0]=[chatId,turnId]，t[2][0][0]=提问，t[3][0]=候选列表，t[3][3]=选中候选 ID，t[4]=[秒,纳秒]
-   候选：c[0]=id，c[1][0]=回答文本，c[37][0][0]=思考，c[30][0]=深度研究报告文档（[0]id [2]标题 [3]任务id [4]正文） */
+   候选：c[0]=id，c[1][0]=回答文本，c[37][0][0]=思考，c[30]=深度研究报告文档列表（[0]id [2]标题 [3]任务id [4]正文） */
 function gParseGeminiTurn(t) {
   if (!Array.isArray(t)) return null;
   const prompt = gNested(t, [2, 0, 0]);
@@ -1217,19 +1236,30 @@ function gParseGeminiTurn(t) {
   const rt = gNested(chosen, [37, 0, 0]);
   if (typeof rt === 'string') thought = rt;
   else if (Array.isArray(gNested(chosen, [37, 0]))) thought = gClean(gNested(chosen, [37, 0])).join('\n\n').trim();
-  let doc = null;
+  const drDocs = [];
   if (chosen) {
-    const d = gNested(chosen, [30, 0]);
-    if (Array.isArray(d) && d[3]) {
+    /* 兼容 JSPB 位置槽与末位稀疏包，并遍历全部 DR 文档条目而非仅取 [0] */
+    const rawDocs = gField(chosen, 30);
+    const docList = Array.isArray(rawDocs) ? (Array.isArray(rawDocs[0]) ? rawDocs : [rawDocs]) : [];
+    for (const d of docList) {
+      if (!Array.isArray(d) || !(d[3] || d[2] || d[4] || d[17])) continue;
       const raw4 = typeof d[4] === 'string' ? d[4] : '';
       const raw17 = Array.isArray(d[17]) && typeof d[17][0] === 'string' ? d[17][0] : '';
       const content = drFindMarkdownInDoc(d) || (!drIsPlaceholder(raw4) ? raw4 : (!drIsPlaceholder(raw17) ? raw17 : (raw4 || raw17)));
       const groups = gField(gNested(d, [17, 1]), 43) || gField(gNested(d, [5]), 43) || [];
       const sources = [...gCiteMap(groups).values()];
       const title = typeof d[2] === 'string' ? d[2] : '';
-      if (content || title || sources.length) doc = { id: typeof d[0] === 'string' ? d[0] : '', title, content, sources, placeholder: drIsPlaceholder(content) };
+      const isPh = drIsPlaceholder(content) || drLooksLikePlan(content);
+      if (content || title || sources.length) {
+        drDocs.push({
+          id: typeof d[0] === 'string' ? d[0] : '',
+          title, content, sources, placeholder: isPh,
+          placeholderUrl: drIsPlaceholder(raw4) ? raw4 : ''
+        });
+      }
     }
   }
+  const bestTurnDoc = drDocs.filter(d => d.content && !d.placeholder).sort((a, b) => b.content.length - a.content.length)[0] || null;
   /* 普通回答的 [cite: N] 标记：引用组位于候选 rich content 块 [12] 的字段 43（JSPB 双形态） */
   let cites = null;
   if (chosen) {
@@ -1265,17 +1295,26 @@ function gParseGeminiTurn(t) {
   const tsPair = Array.isArray(t[4]) && t[4].length >= 2 && typeof t[4][0] === 'number' ? t[4] : null;
   const block = {
     userText: typeof prompt === 'string' ? prompt : '',
-    assistantText: doc && doc.content && !doc.placeholder ? doc.content : text,
+    assistantText: bestTurnDoc ? bestTurnDoc.content : text,
     noticeText: text, thoughtsText: thought || null, tsPair,
-    drDocs: doc ? [doc] : [], cites, media
+    drDocs, cites, media
   };
-  if (!block.userText && !block.assistantText && !block.thoughtsText && !media.length) return null;
+  if (!block.userText && !block.assistantText && !block.thoughtsText && !media.length && !drDocs.length) return null;
   return block;
 }
-async function geminiFetchConversation(id) {
+async function geminiFetchConversation(id, forceFresh = false) {
   const cid = String(id).replace(/^c_/, '');
   const ck = 'cbe2:gv4:' + cid;
-  try { const cached = sessionStorage.getItem(ck); if (cached) return JSON.parse(cached); } catch {}
+  if (!forceFresh) {
+    try {
+      const cached = sessionStorage.getItem(ck);
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        /* 若缓存中存在占位 DR 文档，自动绕过缓存重新拉取最新数据 */
+        if (!(parsed && Array.isArray(parsed.drDocs) && parsed.drDocs.some(d => d && d.placeholder))) return parsed;
+      }
+    } catch {}
+  }
   let cursor = null; const seenCur = new Set(), seenTurns = new Set();
   const blocksNewestFirst = [], docs = [];
   for (let page = 0; page < 50; page++) {
@@ -1323,9 +1362,15 @@ async function geminiFetchConversation(id) {
 }
 function geminiToConversation(detail, meta = {}, genMap = null, genDir = '') {
   const docs = detail.drDocs || [];
-  const bestDoc = docs.slice().sort((a, b) => (b.content || '').length - (a.content || '').length)[0];
+  const validDocs = docs.filter(d => d && d.content && !d.placeholder);
+  const bestDoc = (validDocs.length ? validDocs : docs).slice().sort((a, b) => (b.content || '').length - (a.content || '').length)[0];
   let title = meta.title || '';
-  if ((!title || /^(Gemini 对话|未命名对话|当前对话)$/.test(title)) && bestDoc?.title) title = bestDoc.title;
+  const isGenericTitle = !title || /^(Gemini 对话|未命名对话|当前对话)$/.test(title) || title === detail.id || /^[0-9a-f]{8,64}$/i.test(title);
+  if (isGenericTitle && bestDoc?.title) title = bestDoc.title;
+  if (!title || title === detail.id || /^[0-9a-f]{8,64}$/i.test(title)) {
+    const dt = String(document.title || '').replace(/^\u200e?\s*Gemini\s*[-–|]\s*/i, '').replace(/\s*[-–|]\s*Gemini\s*$/i, '').trim();
+    if (dt && !/^(Gemini|About:Blank)$/i.test(dt) && currentChatId() === detail.id) title = dt;
+  }
   title = title || (bestDoc?.title || 'Gemini 对话');
   const messages = [];
   const getGenRef = key => {
@@ -1467,34 +1512,82 @@ async function geminiScanItems(dateFrom, dateTo) {
   return geminiListConversations(dateFrom, dateTo);
 }
 
-/* ---------- Gemini Deep Research 报告提取（DOM + RPC，仅纯净报告正文）与 PDF 打印 ---------- */
-const DR_ROOT_SELECTORS = [
+/* ---------- Gemini Deep Research 报告提取（DOM + RPC，精准定位报告而非最新聊天输出）与 PDF 打印 ---------- */
+/* Tier 1：专用 Deep Research / Immersive / Canvas 报告容器（明确区分于普通聊天消息） */
+const DR_PANEL_SELECTORS = [
+  'deep-research-immersive-panel .markdown-main-panel',
+  'deep-research-immersive-panel .markdown',
+  'deep-research-immersive-panel',
+  '[data-test-id="deep-research-immersive-panel"] .markdown-main-panel',
+  '[data-test-id="deep-research-immersive-panel"]',
   'structured-content-container[data-test-id="deep-research-block"] .markdown-main-panel',
   '[data-test-id="deep-research-block"] .markdown-main-panel',
   '[data-test-id="deep-research-block"] .markdown',
-  'markdown-viewer .markdown-main-panel',
-  'markdown-viewer .markdown',
+  'extended-response-panel .markdown-main-panel',
+  'extended-response-panel .markdown',
+  'extended-response-panel',
+  'immersive-panel .markdown-main-panel',
+  'immersive-panel .markdown',
+  'immersive-panel .ProseMirror',
+  'immersive-panel',
+  '[data-test-id="immersive-panel"] .markdown-main-panel',
+  '[data-test-id="immersive-panel"]',
   '[data-test-id="canvas-content"] .markdown-main-panel',
   '[data-test-id="canvas-content"] .ProseMirror',
+  '[data-test-id="canvas-content"]',
+  'immersive-editor .ProseMirror',
+  'immersive-editor .markdown-main-panel',
+  'markdown-viewer .markdown-main-panel',
+  'markdown-viewer .markdown',
   'structured-content-container[data-test-id="deep-research-block"]',
   '[data-test-id="deep-research-block"]',
-  'markdown-viewer',
-  '.markdown-main-panel'
+  'markdown-viewer'
 ];
-function drReportRoot() {
-  const seen = new Set(); let best = null, bestScore = 0;
-  for (let si = 0; si < DR_ROOT_SELECTORS.length; si++) {
-    let els; try { els = document.querySelectorAll(DR_ROOT_SELECTORS[si]); } catch { continue; }
-    for (const el of els) {
-      if (seen.has(el) || !drVisible(el)) continue;
-      seen.add(el);
-      const txt = String(el.textContent || '').trim();
-      if (txt.length < 200 || drIsPlaceholder(txt)) continue;
-      const score = (DR_ROOT_SELECTORS.length - si) * 1000 + el.querySelectorAll('h1,h2,h3').length * 100 + Math.min(txt.length, 20000) / 1000;
-      if (score > bestScore) { bestScore = score; best = el; }
+/* Tier 2：仅在无任何专用报告面板时兜底，绝不覆盖有效 RPC 报告，且要求严格报告形态 */
+const DR_GENERIC_SELECTORS = ['.markdown-main-panel'];
+const DR_EXCLUDE_ANCESTOR = 'deep-research-confirmation-widget, [data-test-id="research-plan"], [data-test-id="thought-process"], model-thoughts, user-query, mat-sidenav, nav, aside';
+const DR_GENERIC_TITLES = new Set(['', 'Gemini Deep Research 报告', 'Gemini 对话', '未命名对话', '当前对话', 'Gemini', 'About:Blank']);
+const drTitleScore = (el, expectedTitle) => {
+  if (!expectedTitle || DR_GENERIC_TITLES.has(expectedTitle)) return 0;
+  const h1 = el.querySelector && el.querySelector('h1');
+  const hText = drNorm((h1 && h1.textContent) || '').toLowerCase();
+  const exp = drNorm(expectedTitle).toLowerCase();
+  if (!exp) return 0;
+  if (hText && (hText === exp || hText.includes(exp) || exp.includes(hText))) return 25000;
+  const head = drNorm((el.textContent || '').slice(0, 400)).toLowerCase();
+  if (head.includes(exp)) return 15000;
+  return 0;
+};
+function drReportRootInfo(expectedTitle = '') {
+  const scanTier = (selectors, tier) => {
+    const seen = new Set(); let best = null, bestScore = -1;
+    for (let si = 0; si < selectors.length; si++) {
+      let els; try { els = document.querySelectorAll(selectors[si]); } catch { continue; }
+      for (const el of els) {
+        if (seen.has(el) || !drVisible(el)) continue;
+        seen.add(el);
+        if (el.closest && el.closest(DR_EXCLUDE_ANCESTOR)) continue;
+        const txt = String(el.textContent || '').trim();
+        if (txt.length < 200 || drIsPlaceholder(txt) || drLooksLikePlan(txt)) continue;
+        const headings = el.querySelectorAll ? el.querySelectorAll('h1,h2,h3').length : 0;
+        const hasH1 = !!(el.querySelector && el.querySelector('h1'));
+        const tBonus = drTitleScore(el, expectedTitle);
+        /* Tier 2（普通聊天流中的 .markdown-main-panel）必须符合长报告形态或命中目标标题，防止误抓最新普通聊天回复 */
+        if (tier === 'generic') {
+          const looksReport = (txt.length >= 1200 && (hasH1 || headings >= 2)) || (tBonus > 0 && txt.length >= 400);
+          if (!looksReport) continue;
+        }
+        const score = (selectors.length - si) * 1000 + tBonus + (hasH1 ? 400 : 0) + headings * 120 + Math.min(txt.length, 30000) / 100;
+        if (score > bestScore) { bestScore = score; best = el; }
+      }
     }
-  }
-  return best;
+    return best ? { el: best, tier } : null;
+  };
+  return scanTier(DR_PANEL_SELECTORS, 'panel') || scanTier(DR_GENERIC_SELECTORS, 'generic');
+}
+function drReportRoot(expectedTitle = '') {
+  const info = drReportRootInfo(expectedTitle);
+  return info ? info.el : null;
 }
 const drNorm = s => String(s || '').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
 const drAbs = h => { try { return new URL(h, location.href).href; } catch { return ''; } };
@@ -1566,32 +1659,23 @@ async function drParagraphSources(p) {
   }
   return out;
 }
-async function drExtractDOM() {
-  const outer = drReportRoot();
-  if (!outer) return null;
-  /* 优先收敛到最内层正文容器，避免把外层提示词 / 研究计划一起抓进来 */
-  let root = outer;
-  for (const sel of ['.markdown-main-panel', '.markdown', '.ProseMirror', 'markdown-viewer']) {
-    const inner = outer.querySelector(sel);
-    if (inner && drVisible(inner) && String(inner.textContent || '').trim().length >= 200
-        && String(inner.textContent || '').trim().length < String(root.textContent || '').trim().length) { root = inner; break; }
-  }
-  const h1 = root.querySelector('h1') || outer.querySelector('h1');
-  let title = drNorm((h1 && h1.textContent) || String(document.title || '')
-    .replace(/^\u200e?\s*Gemini\s*[-–|]\s*/i, '').replace(/\s*[-–|]\s*Gemini\s*$/i, '')) || 'Gemini Deep Research 报告';
-  if (/^About:Blank$/i.test(title)) title = 'Gemini Deep Research 报告';
-  const parts = []; let citations = 0, sources = new Set();
-  for (const el of [...root.children]) {
+const DR_SKIP_BLOCK_SEL = 'source-footnote, sources-carousel-inline, sources-carousel, button, mat-icon, svg, style, script, deep-research-confirmation-widget, [data-test-id="research-plan"], [data-test-id="thought-process"], model-thoughts, user-query';
+const DR_LEAF_TAGS = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'pre', 'table', 'ul', 'ol', 'blockquote', 'hr']);
+/* 递归遍历报告容器块节点，避免 div / section / table-block / code-block 嵌套导致标题/表格/列表丢失 */
+async function drWalkBlocks(container, parts, ctx, depth = 0) {
+  if (!container || depth > 8) return;
+  for (const el of [...(container.children || [])]) {
     if (!drVisible(el)) continue;
-    const tag = el.tagName.toLowerCase();
-    const math = el.matches('.math-block[data-math]') ? el : el.querySelector(':scope > .math-block[data-math]');
+    if (el.matches && el.matches(DR_SKIP_BLOCK_SEL)) continue;
+    const tag = (el.tagName || '').toLowerCase();
+    const math = (el.matches && el.matches('.math-block[data-math]')) ? el : (el.querySelector && el.querySelector(':scope > .math-block[data-math]'));
     if (math) { const m = math.getAttribute('data-math'); if (m) parts.push(`\n\n$$${m}$$\n\n`); continue; }
     if (/^h[1-6]$/.test(tag)) {
       const t = [...el.childNodes].map(drInline).join('').trim();
       if (t) parts.push(`\n\n${'#'.repeat(Math.min(Math.max(+tag[1], 1), 6))} ${t}\n\n`);
       continue;
     }
-    if (tag === 'pre') { const code = el.querySelector('code'); const lang = ((code && code.className) || '').match(/language-([a-z0-9_-]+)/i); parts.push(`\n\n\`\`\`${lang ? lang[1] : ''}\n${((code || el).textContent || '').replace(/\n+$/, '')}\n\`\`\`\n\n`); continue; }
+    if (tag === 'pre') { const code = el.querySelector && el.querySelector('code'); const lang = ((code && code.className) || '').match(/language-([a-z0-9_-]+)/i); parts.push(`\n\n\`\`\`${lang ? lang[1] : ''}\n${((code || el).textContent || '').replace(/\n+$/, '')}\n\`\`\`\n\n`); continue; }
     if (tag === 'table') {
       const rows = [...el.querySelectorAll('tr')].map(r => [...r.children].filter(c => /^(td|th)$/i.test(c.tagName)).map(c => drNorm(c.textContent).replace(/\|/g, '\\|'))).filter(r => r.length);
       if (rows.length) { const w = Math.max(...rows.map(r => r.length)); const norm = rows.map(r => [...r, ...Array(w - r.length).fill('')]); parts.push(`\n\n| ${norm[0].join(' | ')} |\n| ${norm[0].map(() => '---').join(' | ')} |\n${norm.slice(1).map(r => `| ${r.join(' | ')} |`).join('\n')}\n\n`); }
@@ -1604,17 +1688,45 @@ async function drExtractDOM() {
     }
     if (tag === 'blockquote') { const t = [...el.childNodes].map(drInline).join('').trim(); if (t) parts.push(`\n\n${t.split('\n').map(x => '> ' + x).join('\n')}\n\n`); continue; }
     if (tag === 'hr') { parts.push('\n\n---\n\n'); continue; }
+    /* 容器型包装节点（div / section / article / code-block / table-block 等）：包含子块则递归 */
+    const kids = [...(el.children || [])];
+    const hasBlockChild = tag !== 'p' && kids.some(c => {
+      const ct = (c.tagName || '').toLowerCase();
+      return DR_LEAF_TAGS.has(ct) || ct === 'div' || ct === 'section' || ct === 'article' || ct === 'code-block' || ct === 'table-block';
+    });
+    if (hasBlockChild) {
+      await drWalkBlocks(el, parts, ctx, depth + 1);
+      continue;
+    }
     const body = [...el.childNodes].map(drInline).join('').trim();
     const urls = tag === 'p' ? await drParagraphSources(el) : [];
-    const refs = urls.map((u, i) => { sources.add(u); return `[${i + 1}](${u})`; }).join(' ');
-    citations += refs ? 1 : 0;
+    const refs = urls.map((u, i) => { ctx.sources.add(u); return `[${i + 1}](${u})`; }).join(' ');
+    ctx.citations += refs ? 1 : 0;
     if (body || refs) parts.push(`\n\n${body}${refs ? ' ' + refs : ''}\n\n`);
   }
+}
+async function drExtractDOM(expectedTitle = '') {
+  const info = drReportRootInfo(expectedTitle);
+  if (!info) return null;
+  const outer = info.el;
+  /* 优先收敛到最内层正文容器，避免把外层提示词 / 研究计划一起抓进来 */
+  let root = outer;
+  for (const sel of ['.markdown-main-panel', '.markdown', '.ProseMirror', 'markdown-viewer']) {
+    const inner = outer.querySelector && outer.querySelector(sel);
+    if (inner && drVisible(inner) && String(inner.textContent || '').trim().length >= 200
+        && String(inner.textContent || '').trim().length < String(root.textContent || '').trim().length) { root = inner; break; }
+  }
+  const h1 = (root.querySelector && root.querySelector('h1')) || (outer.querySelector && outer.querySelector('h1'));
+  let title = drNorm((h1 && h1.textContent) || expectedTitle || String(document.title || '')
+    .replace(/^\u200e?\s*Gemini\s*[-–|]\s*/i, '').replace(/\s*[-–|]\s*Gemini\s*$/i, '')) || 'Gemini Deep Research 报告';
+  if (/^About:Blank$/i.test(title)) title = expectedTitle || 'Gemini Deep Research 报告';
+  const parts = [], ctx = { citations: 0, sources: new Set() };
+  await drWalkBlocks(root, parts, ctx, 0);
   const cleaned = drStripNoiseSections(parts.join('').replace(/\r\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim());
-  if (drIsPlaceholder(cleaned) || cleaned.length < 120) return null;
+  if (drIsPlaceholder(cleaned) || drLooksLikePlan(cleaned) || cleaned.length < 120) return null;
   const markdown = `---\ntitle: "${title.replace(/"/g, '\\"')}"\nsource: "${location.href}"\nexported_at: "${new Date().toISOString()}"\n---\n\n` +
     drStripLeadingTitle(cleaned, title) + '\n';
-  return { title, markdown, citations, sources: sources.size, from: 'DOM' };
+  return { title, markdown, citations: ctx.citations, sources: ctx.sources.size, from: 'DOM', domTier: info.tier, chatId: currentChatId() };
 }
 function drIsReportConv(conv) {
   if (!conv) return false;
@@ -1663,11 +1775,11 @@ const DR_REQ_PREFIX = 'cbe2:dr-req:';
 const DR_RESP_PREFIX = 'cbe2:dr-resp:';
 function drCacheSave(rep, cid) {
   try {
-    if (!rep || !rep.markdown || rep.from !== 'DOM') return;
+    if (!rep || !rep.markdown || rep.from !== 'DOM' || rep.domTier === 'generic') return;
     const all = JSON.parse(localStorage.getItem(DR_CACHE_KEY) || '{}');
-    const entry = { title: rep.title, markdown: rep.markdown, citations: rep.citations, sources: rep.sources, ts: Date.now() };
+    const entry = { title: rep.title, markdown: rep.markdown, citations: rep.citations, sources: rep.sources, domTier: rep.domTier || 'panel', ts: Date.now() };
     if (cid) all['id:' + cid] = entry;
-    all['title:' + rep.title] = entry;
+    if (rep.title && !DR_GENERIC_TITLES.has(rep.title)) all['title:' + rep.title] = entry;
     let s = JSON.stringify(all);
     if (s.length > 2500000) {
       for (const k of Object.keys(all).sort((a, b) => (all[a].ts || 0) - (all[b].ts || 0))) {
@@ -1680,7 +1792,10 @@ function drCacheSave(rep, cid) {
 function drCacheLookup(cid, title) {
   try {
     const all = JSON.parse(localStorage.getItem(DR_CACHE_KEY) || '{}');
-    return all['id:' + cid] || (title ? all['title:' + title] : null) || null;
+    const byId = cid ? all['id:' + cid] : null;
+    if (byId) return byId;
+    if (title && !DR_GENERIC_TITLES.has(title)) return all['title:' + title] || null;
+    return null;
   } catch { return null; }
 }
 function drRequestFromTabs(cid, title, timeout = 4000) {
@@ -1717,42 +1832,81 @@ window.addEventListener('storage', async e => {
     try { localStorage.setItem(DR_RESP_PREFIX + (req.cid || req.title), JSON.stringify({ title: rep.title, markdown: rep.markdown, citations: rep.citations, sources: rep.sources })); } catch {}
   }
 });
-/* 只产出纯净报告：标题 + 报告正文 + 来源，绝不含用户提问 / 研究计划 / 思考过程 */
-function drFromConversation(conv, domReport = null) {
+/* 构造单篇纯净 DR 报告对象 */
+function drBuildReport(rawMd, title, srcUrl, from, sourcesObj = null, domTier = '') {
+  const raw = drStripNoiseSections(rawMd);
+  if (drIsPlaceholder(raw) || drLooksLikePlan(raw)) return null;
+  if (raw.replace(/^#.*$/gm, '').replace(/\[\d+\]\([^)]+\)/g, '').replace(/\s+/g, '').length < 120) return null;
+  const cleanTitle = drNorm(title).replace(/^\u200e/, '') || 'Gemini Deep Research 报告';
+  const body = drStripLeadingTitle(raw, cleanTitle);
+  const front = `---\ntitle: "${cleanTitle.replace(/"/g, '\\"')}"\nsource: "${srcUrl}"\nexported_at: "${new Date().toISOString()}"\n---\n\n`;
+  const markdown = front + `# ${cleanTitle}\n\n${body}\n`;
+  return {
+    title: cleanTitle, markdown,
+    citations: sourcesObj ? sourcesObj.cites : (markdown.match(/\[\d+\]\(https?:/g) || []).length,
+    sources: sourcesObj ? sourcesObj.sources : new Set((markdown.match(/https?:\/\/[^\s)]+/g) || [])).size,
+    from, ...(domTier ? { domTier } : {})
+  };
+}
+/* 列出对话中所有有效 RPC DR 报告（供多报告对话精确选择） */
+function drListFromConversation(conv) {
+  if (!conv || !Array.isArray(conv._drDocs)) return [];
+  const srcUrl = `https://gemini.google.com/app/${conv.id}`;
+  const out = [], seen = new Set();
+  for (const d of conv._drDocs) {
+    if (!d || d.placeholder || drIsPlaceholder(d.content) || drLooksLikePlan(d.content) || String(d.content || '').trim().length < 120) continue;
+    const resolved = gResolveDoc(d.content, d.sources);
+    const rep = drBuildReport(resolved.markdown, d.title || conv.title || 'Gemini Deep Research 报告', srcUrl, 'RPC', resolved);
+    if (!rep) continue;
+    const k = rep.title + '|' + rep.markdown.length;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(rep);
+  }
+  return out;
+}
+/* 只产出纯净报告：精准定位 Deep Research 报告本身，绝不把对话后续普通输出误当报告导出 */
+function drFromConversation(conv, domReport = null, targetIdx = -1) {
   if (!conv && !domReport) return null;
   const srcUrl = domReport ? location.href : `https://gemini.google.com/app/${conv.id}`;
   const convTitle = (conv && conv.title) || '';
   const docs = (conv && Array.isArray(conv._drDocs)) ? conv._drDocs : [];
-  const valid = docs.filter(d => d && !d.placeholder && !drIsPlaceholder(d.content) && String(d.content || '').trim().length >= 120)
-    .sort((a, b) => String(b.content || '').length - String(a.content || '').length);
-  const doc = valid[0];
+  const rpcReports = conv ? drListFromConversation(conv) : [];
+  const isPanelDom = !!(domReport && domReport.markdown && domReport.domTier !== 'generic');
+  const isGenericDom = !!(domReport && domReport.markdown && domReport.domTier === 'generic');
+
+  /* 1) 若用户在多报告下拉框明确指定了某篇 RPC 报告，严格按所选索引导出 */
+  if (targetIdx >= 0 && rpcReports[targetIdx]) return rpcReports[targetIdx];
+
+  /* 2) 若当前页面明确打开了专用 DR/Canvas 报告面板（Tier 1 DOM），优先导出正在阅读的这一篇报告 */
+  if (isPanelDom) {
+    const rep = drBuildReport(drStripFrontmatter(domReport.markdown), domReport.title || convTitle, srcUrl, 'DOM', null, domReport.domTier || 'panel');
+    if (rep) return rep;
+  }
+
+  /* 3) 其次使用 RPC 返回的真实 DR 报告文档（优先级高于聊天流中的普通 .markdown-main-panel，防止误抓最新聊天输出） */
+  if (rpcReports.length) {
+    const normT = drNorm(convTitle).toLowerCase();
+    const matched = (normT && !DR_GENERIC_TITLES.has(convTitle))
+      ? rpcReports.find(r => { const rt = r.title.toLowerCase(); return rt === normT || rt.includes(normT) || normT.includes(rt); })
+      : null;
+    return matched || rpcReports.slice().sort((a, b) => b.markdown.length - a.markdown.length)[0];
+  }
+
+  /* 4) 关键保护：若对话已包含 DR 文档元数据（docs.length > 0）但全为占位链接，
+        绝不回退抓取普通后续聊天回答（否则就会把最新普通输出误导出为报告） */
+  if (docs.length > 0) return null;
+
+  /* 5) 仅在完全无 DR 文档元数据的旧/纯文本对话中，才允许 Tier-2 DOM 或严格长报告形态兜底 */
+  if (isGenericDom) {
+    const rep = drBuildReport(drStripFrontmatter(domReport.markdown), domReport.title || convTitle, srcUrl, 'DOM', null, 'generic');
+    if (rep) return rep;
+  }
   const ans = conv ? (conv.messages || []).filter(m => m.role === 'assistant').map(m => m.text || '') : [];
-  const fallback = ans.sort((a, b) => b.length - a.length)[0] || '';
-  const canUseFallback = fallback.length >= 400 && !drIsPlaceholder(fallback) && /^#{1,6}\s+/m.test(fallback);
-  let raw = '', sources = null, title = convTitle || 'Gemini Deep Research 报告', from = 'RPC';
-  if (domReport && domReport.markdown) {
-    raw = drStripFrontmatter(domReport.markdown);
-    title = domReport.title || title;
-    from = 'DOM';
-  } else if (doc) {
-    sources = gResolveDoc(doc.content, doc.sources);
-    raw = sources.markdown;
-    title = doc.title || title;
-  } else if (canUseFallback) {
-    raw = fallback;
-  } else return null;
-  raw = drStripNoiseSections(raw);
-  if (drIsPlaceholder(raw) || raw.replace(/^#.*$/gm, '').replace(/\[\d+\]\([^)]+\)/g, '').replace(/\s+/g, '').length < 120) return null;
-  title = drNorm(title).replace(/^\u200e/, '') || 'Gemini Deep Research 报告';
-  const body = drStripLeadingTitle(raw, title);
-  const front = `---\ntitle: "${title.replace(/"/g, '\\"')}"\nsource: "${srcUrl}"\nexported_at: "${new Date().toISOString()}"\n---\n\n`;
-  const markdown = front + `# ${title}\n\n${body}\n`;
-  return {
-    title, markdown,
-    citations: sources ? sources.cites : (markdown.match(/\[\d+\]\(https?:/g) || []).length,
-    sources: sources ? sources.sources : new Set((markdown.match(/https?:\/\/[^\s)]+/g) || [])).size,
-    from
-  };
+  const candidates = ans.filter(t => t.length >= 1500 && !drIsPlaceholder(t) && !drLooksLikePlan(t) && (t.match(/^#{1,6}\s+/gm) || []).length >= 2);
+  const fallback = candidates.sort((a, b) => b.length - a.length)[0] || '';
+  if (fallback) return drBuildReport(fallback, convTitle, srcUrl, 'RPC');
+  return null;
 }
 function drStripFrontmatter(md) { return String(md || '').replace(/^\uFEFF?---\n[\s\S]*?\n---\n+/, ''); }
 function drDownloadMd(report) {
@@ -1789,14 +1943,16 @@ async function drCollectSelected() {
   const out = new Array(list.length); let cursor = 0;
   state.failures = []; state.drUnresolved = [];
   const curId = currentChatId();
-  const domReport = curId ? await drExtractDOM().catch(() => null) : null;
+  const curTitle = (state.metaCache.get(curId) || {}).title || '';
+  const domReport = curId ? await drExtractDOM(curTitle).catch(() => null) : null;
   const worker = async () => {
     while (cursor < list.length) {
       const i = cursor++, meta = list[i];
       try {
-        const { conv } = await platformConversation(meta, 'attachments/', 1, { attachments: false, genFiles: false });
-        let r = drFromConversation(conv, curId === meta.id ? domReport : null);
-        if (!r) { await drResolvePlaceholder(conv); r = drFromConversation(conv, curId === meta.id ? domReport : null); }
+        const { conv } = await platformConversation(meta, 'attachments/', 1, { attachments: false, genFiles: false, forceFresh: curId === meta.id });
+        const domForThis = (curId === meta.id && domReport && domReport.domTier !== 'generic') ? domReport : null;
+        let r = drFromConversation(conv, domForThis);
+        if (!r) { await drResolvePlaceholder(conv); r = drFromConversation(conv, domForThis); }
         if (!r) {
           const cached = drCacheLookup(meta.id, meta.title) || await drRequestFromTabs(meta.id, meta.title, 3500);
           if (cached) r = drFromConversation(null, cached);
@@ -1950,6 +2106,8 @@ input[type=date]::-webkit-calendar-picker-indicator{filter:invert(1);opacity:.82
 .plat{background:rgba(37,99,235,.22);border:1px solid rgba(96,165,250,.45);color:#dbeafe;border-radius:999px;padding:1px 9px;font-size:.75em;font-weight:700}
 #drBox{display:flex;flex-direction:column;gap:7px;background:#0e201b;border:1px solid #265c4b;border-radius:10px;padding:9px 12px}
 #drBox .drt{color:#6ee7b7;font-weight:700;font-size:.88em}
+#drSelect{width:100%;padding:5px 9px;font-size:.83em}
+#drSelect[hidden]{display:none}
 #drStatus{font-size:.81em;color:#b8c7dc;line-height:1.45}
 #drBtns{display:flex;gap:7px;flex-wrap:wrap}
 :host([data-platform="gemini"]) #chatgptOnly,
@@ -2018,6 +2176,7 @@ button.onFilter:hover:not(:disabled){background:#1d4ed8;border-color:#1d4ed8;col
     </div>
     <div id="drBox">
       <div class="row"><span class="drt">Deep Research 报告</span><span style="flex:1"></span><button class="sm ghost" id="drDetect">检测当前报告</button></div>
+      <select id="drSelect" hidden aria-label="选择要导出的 Deep Research 报告"></select>
       <div id="drStatus">未检测到当前页报告；可打开 Gemini 深度研究报告页面后点击「检测当前报告」，或扫描后批量导出。</div>
       <div id="drBtns">
         <button class="sm" id="drMd">导出 MD</button>
@@ -2098,7 +2257,17 @@ function ensureMounted() {
 ensureMounted();
 document.addEventListener('DOMContentLoaded', ensureMounted, { once: true });
 window.addEventListener('load', ensureMounted, { once: true });
-setInterval(() => { if (!host.isConnected) ensureMounted(); }, 2000);
+setInterval(() => {
+  if (!host.isConnected) ensureMounted();
+  const cid = currentChatId();
+  if (cid !== state.lastChatId) {
+    state.lastChatId = cid;
+    state.drReport = null;
+    state.drReports = [];
+    if ($('drSelect')) $('drSelect').hidden = true;
+    if (PLATFORM === 'gemini' && !$('panel').hidden) drDetect(true).then(updateSummary);
+  }
+}, 1500);
 window.__CBE2_MOUNTED__ = () => host.isConnected;
 const $ = id => root.getElementById(id);
 const setStatus = (msg, cls = '') => { const e = $('status'); e.textContent = msg; e.className = cls; };
@@ -2253,6 +2422,7 @@ function openPanel() {
   const p = $('panel'); p.hidden = false;
   $('search').focus();
   showHintOnce();
+  state.lastChatId = currentChatId();
   if (PLATFORM === 'gemini') { drDetect(true).then(updateSummary); }
   else refreshProjects().then(() => { renderProjectOptions(); updateScopeUI(); updateSummary(); });
   if (!state.scannedOnce && !state.running && !state.conversations.length) doScan(true);
@@ -2414,13 +2584,13 @@ $('list').onclick = e => {
 /* ---------- 单条预览与当前对话一键导出 ---------- */
 let prevMd = '', prevTitle = '';
 async function previewConversation(id) {
-  const meta = state.metaCache.get(id) || state.conversations.find(c => c.id === id) || { id, title: id };
+  const meta = state.metaCache.get(id) || state.conversations.find(c => c.id === id) || { id, title: '' };
   state.previewId = id;
   $('preview').hidden = false;
-  $('prevTitle').textContent = '预览：' + (meta.title || id);
+  $('prevTitle').textContent = '预览：' + (meta.title || '读取中…');
   $('prevBody').textContent = '正在读取对话内容…';
   try {
-    const { conv } = await platformConversation(meta, 'attachments/', 1, { attachments: false, genFiles: false });
+    const { conv } = await platformConversation(meta, 'attachments/', 1, { attachments: false, genFiles: false, forceFresh: id === currentChatId() });
     prevMd = renderFormat(conv, 'md', { frontmatter: $('frontmatter').checked, meta: true });
     prevTitle = conv.title || meta.title || id;
     $('prevTitle').textContent = '预览：' + prevTitle;
@@ -2443,6 +2613,7 @@ $('prevDl').onclick = () => {
   dl(new Blob([prevMd], { type: 'text/markdown;charset=utf-8' }), safeName(prevTitle) + '.md');
 };
 $('quickCur').onclick = () => {
+  if (state.running) { toast('正在导出中，请等待完成或先取消'); return; }
   const cid = currentChatId();
   if (!cid) { setStatus('当前页面不是对话页，无法一键导出', 'warn'); toast('当前页面不是对话页'); return; }
   setStatus('正在导出当前对话…', 'info');
@@ -2452,7 +2623,7 @@ $('quickCur').onclick = () => {
 async function addConversationById() {
   const raw = $('convUrl').value.trim();
   const m = PLATFORM === 'gemini'
-    ? (raw.match(/\/(?:app|gem\/[^/]+)\/([0-9a-f]{12,})/i) || raw.match(/^c?_?([0-9a-f]{12,})$/i))
+    ? (raw.match(/\/(?:app|gem\/[^/]+)\/([0-9a-f]{8,64})/i) || raw.match(/^c?_?([0-9a-f]{8,64})$/i))
     : (raw.match(/\/c\/([a-zA-Z0-9-]{8,})/) || raw.match(/^([a-zA-Z0-9-]{8,})$/));
   if (!m) { setStatus(PLATFORM === 'gemini' ? '请输入有效的 gemini.google.com/app/… 链接或对话 ID' : '请输入有效的 chatgpt.com/c/… 链接或对话 ID', 'err'); return; }
   const id = m[1].replace(/^c_/, '');
@@ -2484,7 +2655,7 @@ async function platformDetail(id) {
   }
   return fetchDetail(id);
 }
-function collectGeminiMedia(detail) {
+function collectGeminiMedia(detail, fallbackDr = null) {
   const list = [], seen = new Set();
   const keyOf = f => String(f.url || '').replace(/=s\d+-rj$/, '');
   (detail.blocks || []).forEach((b, bi) => {
@@ -2495,12 +2666,22 @@ function collectGeminiMedia(detail) {
       list.push({ ...f, keys: [f.url, k] });
     }
     (b.drDocs || []).forEach((d, di) => {
-      if (!d || !d.content || d.placeholder || drIsPlaceholder(d.content)) return;
+      if (!d) return;
+      let md = (!d.placeholder && d.content && !drIsPlaceholder(d.content) && !drLooksLikePlan(d.content)) ? d.content : '';
+      let title = d.title || 'deep-research-report';
+      if (!md) {
+        const hit = fallbackDr || drCacheLookup(detail.id, d.title);
+        if (hit && hit.markdown && !drIsPlaceholder(hit.markdown)) {
+          md = hit.markdown;
+          title = hit.title || title;
+        }
+      }
+      if (!md) return;
       const k = `doc:${bi}:${di}`;
       if (seen.has(k)) return;
       seen.add(k);
-      list.push({ keys: [k], data: new TextEncoder().encode(d.content),
-        name: safeName(d.title || 'deep-research-report') + '.md', mime: 'text/markdown', kind: 'doc' });
+      list.push({ keys: [k], data: new TextEncoder().encode(md),
+        name: safeName(title) + '.md', mime: 'text/markdown', kind: 'doc' });
     });
   });
   return list;
@@ -2512,9 +2693,14 @@ async function platformConversation(meta, attPrefix, concurrency = 1, opt = {}) 
   const attEntries = [], genEntries = [], attMap = new Map(), genMap = new Map(), sandboxMap = new Map();
   const attUsed = new Set(), genUsed = new Set(), nodeGenRefs = new Map();
   if (PLATFORM === 'gemini') {
-    const d = await geminiFetchConversation(meta.id);
+    const d = await geminiFetchConversation(meta.id, !!opt.forceFresh);
     if (wantGen) {
-      const items = collectGeminiMedia(d);
+      let curDomDr = null;
+      if (currentChatId() === meta.id && Array.isArray(d.drDocs) && d.drDocs.some(x => x && x.placeholder)) {
+        const dom = await drExtractDOM(meta.title || '').catch(() => null);
+        if (dom && dom.domTier !== 'generic') curDomDr = dom;
+      }
+      const items = collectGeminiMedia(d, curDomDr);
       for (let i = 0; i < items.length; i++) {
         await checkPause();
         const it = items[i];
@@ -2687,7 +2873,7 @@ async function doExport({ retry = false, confirmed = false, ids = null } = {}) {
     list = (state.retryIds || []).map(id => state.metaCache.get(id)).filter(Boolean);
     if (!list.length) { setStatus('没有可重试的失败对话', 'warn'); return; }
   } else if (ids && ids.length) {
-    list = ids.map(id => state.metaCache.get(id) || state.conversations.find(c => c.id === id) || { id, title: id, _projectName: '' });
+    list = ids.map(id => state.metaCache.get(id) || state.conversations.find(c => c.id === id) || { id, title: '', _projectName: '' });
   } else {
     // 按项目模式：导出前强制以当前勾选项目为准，未扫描过的项目自动补扫
     if (PLATFORM === 'chatgpt' && state.scopeMode === 'project') {
@@ -2900,59 +3086,113 @@ $('addCurrent').onclick = () => {
   addConversationById();
 };
 /* ---------- Deep Research 报告操作（仅 Gemini） ---------- */
-async function drDetect(quiet = false) {
+function renderDrSelector(reports, activeTitle = '') {
+  const sel = $('drSelect');
+  if (!sel) return;
+  if (!reports || reports.length <= 1) { sel.hidden = true; return; }
+  setHTML(sel, reports.map((r, i) => `<option value="${i}">${esc(r.title)}（${(r.markdown.length / 1024).toFixed(1)} KB · ${r.from === 'DOM' ? '面板' : 'RPC'}）</option>`).join(''));
+  const hit = activeTitle ? reports.findIndex(r => r.title === activeTitle) : 0;
+  sel.value = String(hit >= 0 ? hit : 0);
+  sel.hidden = false;
+}
+async function drDetect(quiet = false, forceFresh = false) {
   if (PLATFORM !== 'gemini') return null;
   const cid = currentChatId();
-  /* 优先从当前报告页面提取纯净正文，避免 RPC 仅返回占位链接导致空报告 */
-  let domRep = null;
-  try { domRep = await drExtractDOM(); } catch (e) { console.warn(TAG, '报告 DOM 提取失败', e); }
-  let rep = null;
+  const metaTitle = (state.metaCache.get(cid) || {}).title || '';
+  /* 1) 先读取 RPC 数据，掌握本对话是否含 DR 报告及目标报告标题 */
+  let conv = null, rpcReports = [], placeholderTitles = [];
   if (cid) {
     try {
-      const { conv } = await platformConversation({ id: cid, title: (state.metaCache.get(cid) || {}).title || '' },
-        'attachments/', 1, { attachments: false, genFiles: false });
-      if (drIsReportConv(conv) || domRep) {
-        rep = drFromConversation(conv, domRep);
-        if (!rep) { await drResolvePlaceholder(conv); rep = drFromConversation(conv, domRep); }
-      }
-      const cached = state.metaCache.get(cid);
-      if (cached && rep) cached._dr = true;
+      const res = await platformConversation({ id: cid, title: metaTitle },
+        'attachments/', 1, { attachments: false, genFiles: false, forceFresh });
+      conv = res.conv;
+      rpcReports = drListFromConversation(conv);
+      placeholderTitles = (conv._drDocs || []).filter(d => d && d.placeholder).map(d => d.title).filter(Boolean);
     } catch (e) { console.warn(TAG, '报告 RPC 检测失败', e); }
   }
-  if (!rep && domRep) rep = drFromConversation(null, domRep);
-  if (rep) drCacheSave(rep, cid);
-  else {
-    const convTitle = (state.metaCache.get(cid) || {}).title || String(document.title || '').replace(/^\u200e?\s*Gemini\s*[-–|]\s*/i, '');
+  /* 2) 按目标标题（DR 文档标题 > 会话标题）在 DOM 中精准定位专用报告面板 */
+  const expectedTitle = placeholderTitles[0] || (rpcReports[0] && rpcReports[0].title) || metaTitle;
+  let domRep = null;
+  try { domRep = await drExtractDOM(expectedTitle); } catch (e) { console.warn(TAG, '报告 DOM 提取失败', e); }
+
+  /* 3) 汇总全部可选报告，优先用户已选报告 / 专用报告面板 DOM / RPC 报告文档，绝不误用普通聊天输出 */
+  const selEl = $('drSelect');
+  const prevIdx = (selEl && !selEl.hidden && selEl.value !== '') ? parseInt(selEl.value, 10) : -1;
+  const prevTitle = (prevIdx >= 0 && state.drReports[prevIdx]) ? state.drReports[prevIdx].title : '';
+  const chosenRpcIdx = prevTitle ? rpcReports.findIndex(r => r.title === prevTitle) : -1;
+  let rep = null;
+  if (conv) {
+    if (drIsReportConv(conv) || (domRep && domRep.domTier !== 'generic')) {
+      rep = drFromConversation(conv, domRep, chosenRpcIdx);
+      if (!rep) {
+        await drResolvePlaceholder(conv);
+        rpcReports = drListFromConversation(conv);
+        const retryIdx = prevTitle ? rpcReports.findIndex(r => r.title === prevTitle) : -1;
+        rep = drFromConversation(conv, domRep, retryIdx);
+      }
+    }
+    const cached = state.metaCache.get(cid);
+    if (cached && rep) cached._dr = true;
+  }
+  if (!rep && domRep && (domRep.domTier !== 'generic' || !placeholderTitles.length)) {
+    rep = drFromConversation(null, domRep);
+  }
+  if (rep && rep.from === 'DOM') drCacheSave(rep, cid);
+  if (!rep) {
+    const convTitle = expectedTitle || String(document.title || '').replace(/^\u200e?\s*Gemini\s*[-–|]\s*/i, '');
     const cached = drCacheLookup(cid, convTitle) || await drRequestFromTabs(cid, convTitle, 3500);
     if (cached) rep = drFromConversation(null, cached);
   }
+
+  /* 合并多报告候选（若有多个 DR 报告则展示选择器） */
+  const allReports = [...rpcReports];
+  if (rep && rep.from === 'DOM' && !allReports.some(r => r.title === rep.title)) allReports.unshift(rep);
+  state.drReports = allReports;
+  renderDrSelector(allReports, rep ? rep.title : '');
   state.drReport = rep;
+
   if (rep) {
-    const src = rep.from === 'DOM' ? '报告页面提取' : '对话数据提取';
-    $('drStatus').textContent = `当前对话包含研究报告「${rep.title}」：${rep.markdown.length} 字符，引用 ${rep.citations} 处、来源 ${rep.sources} 个（${src}，仅报告正文）`;
-    if (!quiet) setStatus('已检测到纯净 Deep Research 报告，可直接导出 MD / PDF', 'ok');
+    const src = rep.from === 'DOM' ? '报告面板 DOM' : 'RPC 报告文档';
+    const multi = allReports.length > 1 ? `（共检测到 ${allReports.length} 篇，可在上方切换）` : '';
+    $('drStatus').textContent = `已定位报告「${rep.title}」：${rep.markdown.length} 字符，引用 ${rep.citations} 处、来源 ${rep.sources} 个（${src}，仅报告正文）${multi}`;
+    if (!quiet) setStatus(`已精准定位 Deep Research 报告「${rep.title}」，可直接导出 MD / PDF`, 'ok');
+  } else if (placeholderTitles.length || (conv && conv._drDocs && conv._drDocs.length)) {
+    const tName = placeholderTitles[0] ? `「${placeholderTitles[0]}」` : '';
+    $('drStatus').textContent = `检测到本对话含 Deep Research 报告${tName}，但接口仅返回占位链接；请在页面中点开该篇报告的正文面板后再点「检测当前报告 / 导出 MD / PDF」（已拦截普通聊天输出，避免误导出）。`;
+    if (!quiet) setStatus(`请先在 Gemini 页面中打开报告${tName}正文面板后再导出`, 'warn');
   } else {
-    $('drStatus').textContent = '未检测到报告正文（Gemini 可能只返回占位链接）；请打开 Gemini 深度研究报告页面后点击「检测当前报告」。';
-    if (!quiet) setStatus('当前页未检测到可导出的报告正文', 'warn');
+    $('drStatus').textContent = '未检测到当前页 Deep Research 报告；请打开目标报告页面后点击「检测当前报告」，或扫描后批量导出。';
+    if (!quiet) setStatus('当前页未检测到可导出的 Deep Research 报告', 'warn');
   }
   return rep;
 }
-$('drDetect').onclick = () => drDetect(false);
+if ($('drSelect')) {
+  $('drSelect').onchange = () => {
+    const idx = parseInt($('drSelect').value, 10);
+    const r = state.drReports[idx];
+    if (r) {
+      state.drReport = r;
+      const src = r.from === 'DOM' ? '报告面板 DOM' : 'RPC 报告文档';
+      $('drStatus').textContent = `已选择报告「${r.title}」：${r.markdown.length} 字符，引用 ${r.citations} 处、来源 ${r.sources} 个（${src}，仅报告正文）`;
+    }
+  };
+}
+$('drDetect').onclick = () => drDetect(false, true);
 $('drMd').onclick = async () => {
   try {
-    setStatus('正在提取 Deep Research 报告…', 'info');
-    const r = await drDetect(true);
-    if (!r) { setStatus('未检测到可导出的报告；请打开 Gemini 深度研究报告页面后重试', 'err'); return; }
+    setStatus('正在定位并提取 Deep Research 报告…', 'info');
+    const r = await drDetect(true, true);
+    if (!r) { setStatus('未定位到可导出的报告正文；请先在页面中打开目标报告面板后重试', 'err'); return; }
     drDownloadMd(r);
     setStatus(`已导出报告 MD：${r.title}（${(r.markdown.length / 1024).toFixed(1)} KB）`, 'ok');
   } catch (e) { setStatus('报告 MD 导出失败：' + e.message, 'err'); }
 };
 $('drPdf').onclick = async () => {
   try {
-    setStatus('正在准备报告 PDF…', 'info');
-    const r = await drDetect(true);
-    if (!r) { setStatus('未检测到可导出的报告', 'err'); return; }
-    if (drPrintReports([r])) setStatus('已在打印窗口打开报告，请选择「另存为 PDF」保存', 'ok');
+    setStatus('正在定位并准备报告 PDF…', 'info');
+    const r = await drDetect(true, true);
+    if (!r) { setStatus('未定位到可导出的报告正文；请先在页面中打开目标报告面板后重试', 'err'); return; }
+    if (drPrintReports([r])) setStatus(`已在打印窗口打开报告「${r.title}」，请选择「另存为 PDF」保存`, 'ok');
   } catch (e) { setStatus('报告 PDF 导出失败：' + e.message, 'err'); }
 };
 $('drBatchMd').onclick = async () => {
@@ -3065,9 +3305,9 @@ window.__CBE2__ = {
   genFileName, mdFileRef, applyGenRefs, extFromMime, decodeDataUrl, platformConversation,
   geminiDecode, geminiExtractBlocks, geminiToConversation, geminiFetchConversation, geminiListConversations, geminiCall, gResolveDoc,
   gField, gFindTurns, gParseGeminiTurn, geminiBl, geminiFsid,
-  drReportRoot, drExtractDOM, drFromConversation, drIsReportConv, drPrintReports, drDownloadMd,
-  drIsPlaceholder, drStripFrontmatter, drStripNoiseSections, drStripLeadingTitle, drResolvePlaceholder, drFindMarkdownInDoc, drCollectSelected, drDetect,
-  drCacheSave, drCacheLookup, drRequestFromTabs,
+  drReportRoot, drReportRootInfo, drExtractDOM, drFromConversation, drListFromConversation, drIsReportConv, drPrintReports, drDownloadMd,
+  drIsPlaceholder, drLooksLikePlan, drStripFrontmatter, drStripNoiseSections, drStripLeadingTitle, drResolvePlaceholder, drFindMarkdownInDoc, drCollectSelected, drDetect,
+  drCacheSave, drCacheLookup, drRequestFromTabs, mdToHtml,
   qualityCheck, buildIndexMd, markExported, cmpSemver, checkScriptUpdate, CBE_VERSION, UPDATE_URL,
   setMainMode, doExport,
   getFailures: () => state.failures,
