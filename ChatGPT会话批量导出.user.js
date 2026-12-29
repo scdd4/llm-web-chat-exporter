@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         大模型网页端对话导出
 // @namespace    https://workbuddy.local/chatgpt-export
-// @version      2.5.2
-// @description  大模型网页端对话导出：自动识别 ChatGPT / Gemini，顶部可切换「导出对话」与「导出模型生成的文件」双主模式；「导出对话」专注批量导出对话正文（Markdown / HTML / JSON / TXT）；「导出模型生成的文件」整合打包生成图片、PPT/PDF/文档、音视频、纯净 Deep Research 报告（MD/PDF/批量与多报告选择）与附件并生成文件清单。DR 报告精准定位报告面板与 RPC 文档，绝不误导出普通聊天输出；支持单层折叠精简界面与面板右下角检查更新。兼容暴力猴与篡改猴，全程本地处理，零外部依赖。
+// @version      3.0.0
+// @description  大模型网页端对话导出：自动识别 ChatGPT / Gemini，全新双栏宽阔工作区布局，彻底消除列表挤压与元素遮挡。顶部集成「导出对话」与「导出模型生成的文件」双主模式（Deep Research 报告导出归入文件模式，精准定位报告面板与 RPC 文档）；左侧独立项目栏 + 右侧大视野对话列表 + 浮层式「导出选项 ▾」单层折叠抽屉 + 面板右下角版本号与检查更新。兼容暴力猴与篡改猴，全程本地处理，零外部依赖。
 // @author       Sine
 // @match        https://chatgpt.com/*
 // @match        https://chat.openai.com/*
@@ -19,7 +19,7 @@
 const PLATFORM = /gemini\.google\.com/i.test(location.hostname) ? 'gemini' : 'chatgpt';
 const PLATFORM_LABEL = PLATFORM === 'gemini' ? 'Gemini' : 'ChatGPT';
 const TAG = '[大模型网页端对话导出]';
-const CBE_VERSION = '2.5.2';
+const CBE_VERSION = '3.0.0';
 const UPDATE_URL = 'https://sine.yn.cn/userscript/cbe.user.js';
 const FENCE = String.fromCharCode(96).repeat(3);
 const STORE_PREFIX = 'cbe2:detail:';
@@ -1973,7 +1973,7 @@ async function drCollectSelected() {
   return reports;
 }
 
-/* ---------- Shadow DOM 界面（大字号 / 高对比 / 宽面板） ---------- */
+/* ---------- Shadow DOM 界面（v3.0 双栏宽阔工作区 · 浮层选项 · 零遮挡） ---------- */
 const host = document.createElement('div');
 host.id = 'cbe2-host';
 host.dataset.platform = PLATFORM;
@@ -1981,136 +1981,146 @@ host.style.cssText = 'all:initial;position:fixed;z-index:2147483000;top:0;left:0
 const root = host.attachShadow({ mode: 'closed' });
 setHTML(root, `
 <style>
-:host{--fs:14.5px;all:initial;color-scheme:dark;font:var(--fs)/1.55 -apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;color:#f1f5f9}
+:host{--fs:14px;all:initial;color-scheme:dark;font:var(--fs)/1.5 -apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;color:#f1f5f9}
 *{box-sizing:border-box}
-#fab{position:fixed;background:linear-gradient(155deg,#10b981,#059669);color:#fff;border:1px solid rgba(110,231,183,.55);border-radius:999px;padding:7px 18px;font:inherit;font-weight:700;font-size:.9em;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,.38),0 0 0 2px rgba(16,185,129,.22);transition:filter .14s,transform .14s}
+#fab{position:fixed;background:linear-gradient(155deg,#10b981,#059669);color:#fff;border:1px solid rgba(110,231,183,.55);border-radius:999px;padding:6px 16px;min-height:34px;font:inherit;font-weight:700;font-size:.88em;cursor:pointer;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;box-shadow:0 4px 16px rgba(0,0,0,.35),0 0 0 2px rgba(16,185,129,.22);transition:filter .14s}
 #fab:hover{filter:brightness(1.1)}
-#panel{position:fixed;width:min(610px,calc(100vw - 48px));max-width:calc(100vw - 24px);height:min(680px,calc(100vh - 84px));background:#141b27;border:1px solid #2e3b50;border-radius:16px;box-shadow:0 24px 72px rgba(0,0,0,.64),0 0 0 1px rgba(255,255,255,.04) inset;display:flex;flex-direction:column;overflow:hidden}
-#panel[hidden]{display:none}
-/* 单层折叠：仅保留 #optPanel 导出选项抽屉，其余高频操作全部直观平铺 */
-#optPanel[hidden],#pause[hidden],#cancel[hidden]{display:none !important}
-.fold{background:#0f1520;border:1px solid #283548;border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:8px}
-.icon{padding:5px 9px;min-width:30px;line-height:1.2}
-/* 顶栏居中入口 + 居中弹出面板；避开侧栏、头像与底部输入区 */
-:host([data-dock="toolbar"]) #fab{left:50%;top:12px;right:auto;bottom:auto;transform:translateX(-50%);min-height:35px;display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
+/* 按平台避开原生顶栏元素：ChatGPT 避开居中项目面包屑放右上空区，Gemini 放顶栏居中 */
+:host([data-platform="chatgpt"][data-dock="toolbar"]) #fab{right:68px;top:11px;left:auto;bottom:auto;transform:none}
+:host([data-platform="gemini"][data-dock="toolbar"]) #fab{left:50%;top:11px;right:auto;bottom:auto;transform:translateX(-50%)}
 :host([data-dock="toolbar"]) #panel{left:50%;top:56px;right:auto;bottom:auto;transform:translateX(-50%)}
 :host([data-dock="toolbar"][data-dragged="1"]) #panel{transform:none}
-header{position:relative;padding:11px 16px;background:#192232;border-bottom:1px solid #293548;display:flex;align-items:center;gap:8px;flex-wrap:wrap;cursor:move;user-select:none}
-header b{font-size:1.02em;font-weight:700;letter-spacing:.2px;white-space:nowrap}
-header .sp{flex:1;min-width:4px}
+#panel{position:fixed;width:min(820px,calc(100vw - 36px));max-width:calc(100vw - 20px);height:min(740px,calc(100vh - 84px));background:#131a26;border:1px solid #2b384d;border-radius:16px;box-shadow:0 28px 80px rgba(0,0,0,.68),0 0 0 1px rgba(255,255,255,.04) inset;display:flex;flex-direction:column;overflow:hidden}
+#panel[hidden]{display:none}
+#optPanel[hidden],#pause[hidden],#cancel[hidden]{display:none !important}
+/* 区域 1：统一顶栏（标题 + 主模式切换 + 快捷操作，单排 50px） */
+header{position:relative;padding:9px 14px;background:#182131;border-bottom:1px solid #283548;display:flex;align-items:center;gap:10px;cursor:move;user-select:none;flex:0 0 auto}
+header b{font-size:.98em;font-weight:700;letter-spacing:.2px;white-space:nowrap}
+header .sp{flex:1;min-width:6px}
 header button{cursor:pointer}
+.plat{background:rgba(37,99,235,.22);border:1px solid rgba(96,165,250,.45);color:#dbeafe;border-radius:999px;padding:1px 8px;font-size:.73em;font-weight:700;white-space:nowrap}
 .hint{color:#9fb0c9;font-size:.82em}
-#quickCur{white-space:nowrap;border-color:#34445d;background:rgba(255,255,255,.03)}
+.icon{padding:4px 8px;min-width:28px;line-height:1.2}
+#quickCur{white-space:nowrap;border-color:#33445e;background:rgba(255,255,255,.03)}
 #quickCur:hover:not(:disabled){border-color:#60a5fa;background:rgba(59,130,246,.14);color:#e0edff}
-#scan{border-color:#3b82f6;background:rgba(59,130,246,.16);color:#dbeafe;font-weight:650}
-#scan:hover:not(:disabled){background:rgba(59,130,246,.26);border-color:#60a5fa;color:#fff}
-button{font:inherit;font-size:.9em;cursor:pointer;border:1px solid #394860;background:#222d40;color:#f1f5f9;border-radius:8px;padding:7px 12px;transition:background .12s,border-color .12s,color .12s}
-button:hover:not(:disabled){border-color:#60a5fa;background:#2a3850;color:#e0edff}
-button:disabled{opacity:.55;cursor:not-allowed}
+/* 分段控件：顶部主模式（蓝）与范围模式（蓝灰） */
+.tabs{display:inline-flex;align-items:center;gap:2px;padding:3px;background:#0d121b;border:1px solid #263347;border-radius:9px;flex:0 0 auto}
+.tabs button{border:0;background:transparent;color:#b6c5dc;padding:4px 11px;border-radius:6px;font-size:.84em;font-weight:550;white-space:nowrap}
+.tabs button:hover:not(:disabled){background:rgba(148,163,184,.1);color:#f1f5f9}
+#mainMode{display:inline-flex;align-items:center}
+#mainMode .tabs button.on{background:#2563eb;color:#fff;box-shadow:0 2px 8px rgba(37,99,235,.38)}
+#scopeTabs button.on{background:#23324a;color:#dbeafe;box-shadow:0 0 0 1px rgba(96,165,250,.42) inset}
+/* 按钮与输入统一规范 */
+button{font:inherit;font-size:.88em;cursor:pointer;border:1px solid #38475e;background:#202b3d;color:#f1f5f9;border-radius:8px;padding:6px 12px;transition:background .12s,border-color .12s,color .12s}
+button:hover:not(:disabled){border-color:#60a5fa;background:#29374e;color:#e0edff}
+button:disabled{opacity:.52;cursor:not-allowed}
 button.primary{background:#2563eb;border-color:#2563eb;color:#fff;font-weight:650}
 button.primary:hover:not(:disabled){background:#1d4ed8;border-color:#1d4ed8;color:#fff}
-button.sm{padding:4px 10px;font-size:.83em;min-height:28px;border-radius:7px}
+button.sm{padding:4px 10px;font-size:.82em;min-height:28px;border-radius:7px}
 button.ghost{background:transparent;border-color:transparent}
-button.ghost:hover:not(:disabled){background:rgba(148,163,184,.12);border-color:#394860}
-button.linkbtn{background:transparent;border:0;padding:2px 6px;min-height:24px;font-size:.82em;color:#93c5fd;border-radius:5px}
+button.ghost:hover:not(:disabled){background:rgba(148,163,184,.12);border-color:#38475e}
+button.linkbtn{background:transparent;border:0;padding:2px 6px;min-height:24px;font-size:.8em;color:#93c5fd;border-radius:5px;white-space:nowrap}
 button.linkbtn:hover:not(:disabled){background:rgba(59,130,246,.14);color:#dbeafe}
-button.cta{background:linear-gradient(155deg,#10b981,#059669);border-color:rgba(110,231,183,.55);color:#fff;font-weight:700;padding:8px 18px;box-shadow:0 4px 14px rgba(5,150,105,.3)}
+button.cta{background:linear-gradient(155deg,#10b981,#059669);border-color:rgba(110,231,183,.55);color:#fff;font-weight:700;padding:7px 18px;white-space:nowrap;box-shadow:0 4px 14px rgba(5,150,105,.3)}
 button.cta:hover:not(:disabled){background:linear-gradient(155deg,#14ca8e,#07a976);color:#fff}
-input,select{font:inherit;font-size:.88em;background:#0e131c;color:#f1f5f9;border:1px solid #334155;border-radius:8px;padding:6px 10px;outline:none;transition:border-color .12s}
+#scan{border-color:#3b82f6;background:rgba(59,130,246,.16);color:#dbeafe;font-weight:650;white-space:nowrap;padding:5px 12px;font-size:.84em}
+#scan:hover:not(:disabled){background:rgba(59,130,246,.28);border-color:#60a5fa;color:#fff}
+input,select{font:inherit;font-size:.86em;background:#0d121b;color:#f1f5f9;border:1px solid #303f55;border-radius:8px;padding:5px 10px;outline:none;transition:border-color .12s}
 input:focus,select:focus{border-color:#60a5fa}
-input[type=checkbox]{width:15px;height:15px;accent-color:#3b82f6;cursor:pointer;margin:0}
-label{display:inline-flex;align-items:center;gap:6px;cursor:pointer;user-select:none;font-size:.88em}
-/* 分段控件容器：主模式（蓝）与范围模式（浅蓝灰）视觉层级分明 */
-.tabs{display:inline-flex;align-items:center;gap:3px;padding:3px;background:#0d121b;border:1px solid #283548;border-radius:10px}
-.tabs button{border:0;background:transparent;color:#b6c5dc;padding:5px 12px;border-radius:7px;font-size:.86em;font-weight:500}
-.tabs button:hover:not(:disabled){background:rgba(148,163,184,.1);color:#f1f5f9}
-#mainMode{padding:9px 16px;background:#111722;border-bottom:1px solid #293548;display:flex;align-items:center;gap:10px}
-#mainMode .tabs{width:100%}
-#mainMode .tabs button{flex:1;padding:6px 12px;font-weight:600}
-#mainMode .tabs button.on{background:#2563eb;color:#fff;box-shadow:0 2px 8px rgba(37,99,235,.35)}
-#scopeTabs button.on{background:#23324a;color:#dbeafe;box-shadow:0 0 0 1px rgba(96,165,250,.45) inset}
-#fmtRow[hidden],#fileOnlyRow[hidden]{display:none}
-#cfg{padding:10px 16px;border-bottom:1px solid #293548;display:flex;flex-direction:column;gap:8px;background:#161e2c}
-.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.row .lbl{color:#9fb0c9;font-size:.83em;min-width:34px;font-weight:500}
-#filterRow{padding-top:2px;gap:8px}
-#filterRow input[type=date]{width:128px;padding:4px 8px;font-size:.82em;border-radius:7px}
-#cfg .datewrap{display:inline-flex;align-items:center;gap:6px}
-#cfgTop{flex-wrap:wrap}
-#projBox,#convBox{display:none;background:#0f1520;border:1px solid #283548;border-radius:10px;padding:8px 11px;flex:1 0 100%}
-#projBox.show,#convBox.show{display:block}
-#projList{max-height:106px;overflow:auto;display:flex;flex-direction:column;gap:3px;margin:6px 0 1px}
-#projList label{padding:5px 8px;border-radius:7px;background:#182131;cursor:pointer;transition:background .1s}
-#projList label:hover{background:#223047}
-#projList .pname{font-weight:600;font-size:.88em}#projList .pcount{color:#9fb0c9;font-size:.8em;margin-left:auto}
-#convUrl{flex:1;min-width:220px}
-.pickerHead{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:.86em}
-#tools{padding:8px 16px 6px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:#141b27}
-#tools input[type=text]{flex:1;min-width:120px}
-#sortBy{flex:0 0 auto;min-width:104px;padding:5px 8px;font-size:.83em}
-#listMeta{padding:4px 16px 7px;border-bottom:1px solid #293548;background:#141b27;display:flex;align-items:center;gap:6px}
-#stat{font-size:.8em;color:#9fb0c9;white-space:nowrap}
-#list{flex:1;overflow:auto;padding:8px 12px;background:#111722}
-.item{display:flex;gap:10px;align-items:flex-start;padding:9px 11px;border-radius:9px;cursor:pointer;border:1px solid transparent;margin-bottom:3px;transition:background .1s,border-color .1s}
-.item:hover{background:#1b2435}.item.sel{background:rgba(37,99,235,.13);border-color:rgba(96,165,250,.32)}
-.item .meta{min-width:0;flex:1}.item .t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600;font-size:.93em;line-height:1.4}
-.item .i{color:#9fb0c9;font-size:.78em;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.tag{display:inline-block;background:#243044;color:#bfdbfe;border-radius:5px;padding:0 6px;margin-left:6px;font-size:.92em}
-#foot{padding:10px 16px;border-top:1px solid #293548;background:#192232;display:flex;flex-direction:column;gap:8px}
-#status{flex:1;min-width:150px;font-size:.83em;color:#b6c5dc;min-height:19px;line-height:1.45}#status.err{color:#fca5a5}#status.ok{color:#6ee7b7}#status.warn{color:#fcd34d}
-#bar{height:6px;background:#263245;border-radius:99px;overflow:hidden;display:none}#bar>i{display:block;height:100%;width:0;background:#3b82f6;transition:width .2s}
-::-webkit-scrollbar{width:8px}::-webkit-scrollbar-thumb{background:#3a4a63;border-radius:99px}::-webkit-scrollbar-thumb:hover{background:#4d607e}
-/* 强制所有原生控件与下拉项使用浅色文字，杜绝深底黑字 */
-#panel,#panel *{color-scheme:dark}
-:where(#panel,#fab) :where(div,span,b,strong,label,header,button,input,select,option){color:#f1f5f9}
-#panel .hint,#panel .row .lbl,#panel .item .i,#panel #stat,#panel #status{color:#b8c7dc}
-#panel button.linkbtn{color:#93c5fd}
-#panel .tag{color:#dbeafe}
-#panel button.primary,#panel button.cta,#panel #fab{color:#fff}
-#panel #status.err{color:#fca5a5}#panel #status.ok{color:#6ee7b7}#panel #status.warn{color:#fde68a}
-option,optgroup{background:#0e131c;color:#f1f5f9}
-input::placeholder{color:#8fa3bf;opacity:1}
-input[type=date]::-webkit-datetime-edit{color:#f1f5f9}
-input[type=date]::-webkit-calendar-picker-indicator{filter:invert(1);opacity:.82;cursor:pointer}
-/* WCAG 2.2: 2.4.7 焦点可见 / 2.5.8 目标尺寸 / 1.4.3 对比度 */
-:where(#panel,#fab) :where(button,input,select,label,.item):focus-visible{outline:2px solid #93c5fd;outline-offset:2px;box-shadow:0 0 0 4px rgba(147,197,253,.18)}
-#close{min-height:28px}
-#searchWrap{position:relative;display:flex;align-items:center;flex:1;min-width:150px}
-#searchWrap input{width:100%;padding:5px 28px 5px 10px}
-#searchClear{position:absolute;right:4px;padding:2px 7px;min-height:22px;border:0;background:transparent;color:#b8c7dc}
+input[type=checkbox]{width:15px;height:15px;accent-color:#3b82f6;cursor:pointer;margin:0;flex:0 0 auto}
+label{display:inline-flex;align-items:center;gap:6px;cursor:pointer;user-select:none;font-size:.85em}
+/* 区域 2：单排操作栏（范围 + 搜索 + 仅未导出 + 扫描，绝不折行成孤立按钮） */
+#cfg{padding:8px 14px;border-bottom:1px solid #283548;background:#151d2b;flex:0 0 auto}
+#cfgTop{display:flex;align-items:center;gap:8px;flex-wrap:nowrap}
+#searchWrap{position:relative;display:flex;align-items:center;flex:1;min-width:140px}
+#searchWrap input{width:100%;padding:5px 26px 5px 10px;min-height:30px}
+#searchClear{position:absolute;right:3px;padding:2px 6px;min-height:22px;border:0;background:transparent;color:#b8c7dc}
 #searchClear[hidden]{display:none}
-#progRow{display:none;align-items:center;gap:10px;font-size:.82em;color:#b8c7dc}
-#progRow.show{display:flex}
-#bar{flex:1;min-width:120px}
-#bar>i{width:0}
-#summary{font-size:.82em;color:#b8c7dc;padding:0 2px;line-height:1.45}
+#onlyUndone{white-space:nowrap}
+#gemScope{width:156px;flex:0 0 auto;min-height:30px;padding:4px 8px}
+/* 区域 3：双栏宽阔主工作区（flex:1，保证对话列表始终 450px+ 高度，永不被挤压） */
+#workspace{flex:1;min-height:0;display:flex;overflow:hidden;background:#101621}
+#projBox{display:none;width:232px;flex:0 0 232px;border-right:1px solid #283548;background:#121926;flex-direction:column;min-height:0}
+#projBox.show{display:flex}
+.pickerHead{padding:8px 11px;border-bottom:1px solid #222e40;display:flex;align-items:center;gap:4px;font-size:.83em;flex:0 0 auto}
+.pickerHead b{font-weight:650;color:#dbeafe}
+#projList{flex:1;min-height:0;overflow:auto;padding:6px 8px;display:flex;flex-direction:column;gap:3px}
+#projList label{padding:6px 8px;border-radius:7px;background:transparent;cursor:pointer;transition:background .1s;width:100%;overflow:hidden}
+#projList label:hover{background:#1c2638}
+#projList .pname{font-weight:550;font-size:.85em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0}
+#projList .pcount{color:#94a3b8;font-size:.76em;flex:0 0 auto;margin-left:4px}
+#mainPane{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+#convBox{display:none;padding:8px 14px;border-bottom:1px solid #283548;background:#141c2a;flex:0 0 auto}
+#convBox.show{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#convUrl{flex:1;min-width:200px}
+#drBox{flex:0 0 auto;margin:10px 12px 4px;display:flex;flex-direction:column;gap:6px;background:#0e201b;border:1px solid #255a49;border-radius:10px;padding:9px 12px}
+#drBox .drt{color:#6ee7b7;font-weight:700;font-size:.86em}
+#drSelect{width:100%;padding:4px 8px;font-size:.82em}
+#drSelect[hidden]{display:none}
+#drStatus{font-size:.8em;color:#b8c7dc;line-height:1.4}
+#drBtns{display:flex;gap:6px;flex-wrap:wrap}
+#listMeta{padding:6px 14px;border-bottom:1px solid #222e40;background:#131a26;display:flex;align-items:center;gap:6px;flex:0 0 auto}
+#stat{font-size:.8em;color:#9fb0c9;white-space:nowrap}
+#sortBy{flex:0 0 auto;padding:3px 7px;font-size:.8em;min-height:24px;border-radius:6px}
+#list{flex:1;min-height:0;overflow:auto;padding:8px 10px;background:#101621}
+.item{display:flex;gap:10px;align-items:center;padding:8px 11px;border-radius:8px;cursor:pointer;border:1px solid transparent;margin-bottom:2px;transition:background .1s,border-color .1s}
+.item:hover{background:#192233}.item.sel{background:rgba(37,99,235,.13);border-color:rgba(96,165,250,.3)}
+.item .meta{min-width:0;flex:1}.item .t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600;font-size:.9em;line-height:1.35}
+.item .i{color:#94a3b8;font-size:.77em;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tag{display:inline-block;background:#222f44;color:#bfdbfe;border-radius:4px;padding:0 6px;margin-left:6px;font-size:.92em}
+/* 区域 4：紧凑底栏 + 向上弹出的唯一浮层选项抽屉（永不挤压列表） */
+#foot{position:relative;padding:9px 14px;border-top:1px solid #283548;background:#182131;display:flex;flex-direction:column;gap:7px;flex:0 0 auto}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.row .lbl{color:#9fb0c9;font-size:.82em;min-width:34px;font-weight:500}
+#actionRow{flex-wrap:nowrap;gap:8px}
+#summary{flex:1;min-width:0;font-size:.82em;color:#b8c7dc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #summary b{color:#f8fafc}
-#optBtn{border-color:#334155;background:#1e293b;color:#cbd5e1}
-#optBtn[aria-expanded="true"]{border-color:#60a5fa;background:rgba(59,130,246,.14);color:#dbeafe}
-#confirmBar{display:none;align-items:center;gap:10px;flex-wrap:wrap;background:#292014;border:1px solid #8a6a2f;border-radius:9px;padding:8px 12px}
+#optBtn{border-color:#334155;background:#1e293b;color:#cbd5e1;white-space:nowrap;flex:0 0 auto}
+#optBtn[aria-expanded="true"]{border-color:#60a5fa;background:rgba(59,130,246,.16);color:#dbeafe}
+.fold{position:absolute;left:14px;right:14px;bottom:calc(100% + 8px);z-index:20;background:#162030;border:1px solid #3b4f6e;border-radius:12px;padding:12px 14px;box-shadow:0 -14px 40px rgba(0,0,0,.62);display:flex;flex-direction:column;gap:9px}
+#optPanel .optHead{display:flex;align-items:center;justify-content:space-between;padding-bottom:6px;border-bottom:1px solid #28364c;font-size:.84em;font-weight:650;color:#dbeafe}
+#fmtRow[hidden],#fileOnlyRow[hidden]{display:none}
+#filterRow{padding-top:6px;border-top:1px solid #28364c;gap:8px}
+#filterRow input[type=date]{width:130px;padding:4px 8px;font-size:.82em;border-radius:7px}
+.datewrap{display:inline-flex;align-items:center;gap:6px}
+#confirmBar{display:none;align-items:center;gap:10px;flex-wrap:wrap;background:#292014;border:1px solid #8a6a2f;border-radius:9px;padding:7px 11px;font-size:.84em}
 #confirmBar.show{display:flex}
-#failBox{display:none;max-height:124px;overflow:auto;background:#2a181c;border:1px solid #8f4b50;border-radius:9px;padding:8px 12px}
+#progRow{display:none;align-items:center;gap:10px;font-size:.81em;color:#cbd5e1}
+#progRow.show{display:flex}
+#bar{flex:1;min-width:120px;height:5px;background:#263245;border-radius:99px;overflow:hidden;display:none}
+#bar>i{display:block;height:100%;width:0;background:linear-gradient(90deg,#3b82f6,#10b981);transition:width .2s}
+#failBox{display:none;max-height:110px;overflow:auto;background:#2a181c;border:1px solid #8f4b50;border-radius:9px;padding:7px 11px}
 #failBox.show{display:block}
-#failBox .fh{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px}
-#failList{font-size:.81em;color:#fecaca;line-height:1.55}
+#failBox .fh{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:5px;font-size:.84em}
+#failList{font-size:.8em;color:#fecaca;line-height:1.5}
 #failList div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#moreList{display:block;width:100%;margin-top:8px}
-/* 面板右下角版本与检查更新：与状态行同排，低存在感 */
-#footMeta{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-#footBadge{display:inline-flex;align-items:center;gap:6px;flex:0 0 auto;margin-left:auto;color:#9fb0c9;font-size:.76em;white-space:nowrap}
+#footMeta{display:flex;align-items:center;gap:10px;flex-wrap:nowrap}
+#status{flex:1;min-width:0;font-size:.8em;color:#9fb0c9;min-height:18px;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#status.err{color:#fca5a5}#status.ok{color:#6ee7b7}#status.warn{color:#fde68a}
+#footBadge{display:inline-flex;align-items:center;gap:6px;flex:0 0 auto;margin-left:auto;color:#9fb0c9;font-size:.75em;white-space:nowrap}
 #footBadge .fv{font-weight:700;color:#6ee7b7}
 #footBadge button{border:1px solid #334155;background:transparent;color:#bfdbfe;padding:2px 8px;font-size:1em;min-height:22px;border-radius:6px;white-space:nowrap}
 #footBadge button:hover:not(:disabled){border-color:#60a5fa;background:rgba(59,130,246,.16);color:#fff}
 #footBadge button:disabled{opacity:.55;cursor:wait}
+#moreList{display:block;width:100%;margin-top:8px}
 #moreList[hidden]{display:none}
-.plat{background:rgba(37,99,235,.22);border:1px solid rgba(96,165,250,.45);color:#dbeafe;border-radius:999px;padding:1px 9px;font-size:.75em;font-weight:700}
-#drBox{display:flex;flex-direction:column;gap:7px;background:#0e201b;border:1px solid #265c4b;border-radius:10px;padding:9px 12px}
-#drBox .drt{color:#6ee7b7;font-weight:700;font-size:.88em}
-#drSelect{width:100%;padding:5px 9px;font-size:.83em}
-#drSelect[hidden]{display:none}
-#drStatus{font-size:.81em;color:#b8c7dc;line-height:1.45}
-#drBtns{display:flex;gap:7px;flex-wrap:wrap}
+::-webkit-scrollbar{width:7px;height:7px}::-webkit-scrollbar-thumb{background:#374760;border-radius:99px}::-webkit-scrollbar-thumb:hover{background:#4c607f}
+/* 强制深色高对比浅色文字，杜绝深底黑字 */
+#panel,#panel *{color-scheme:dark}
+:where(#panel,#fab) :where(div,span,b,strong,label,header,button,input,select,option){color:#f1f5f9}
+#panel .hint,#panel .row .lbl,#panel .item .i,#panel #stat,#panel #status{color:#b6c5dc}
+#panel button.linkbtn{color:#93c5fd}
+#panel .tag{color:#dbeafe}
+#panel button.primary,#panel button.cta,#panel #fab{color:#fff}
+#panel #status.err{color:#fca5a5}#panel #status.ok{color:#6ee7b7}#panel #status.warn{color:#fde68a}
+option,optgroup{background:#0d121b;color:#f1f5f9}
+input::placeholder{color:#8da1be;opacity:1}
+input[type=date]::-webkit-datetime-edit{color:#f1f5f9}
+input[type=date]::-webkit-calendar-picker-indicator{opacity:.85;cursor:pointer}
+:where(#panel,#fab) :where(button,input,select,label,.item):focus-visible{outline:2px solid #93c5fd;outline-offset:2px;box-shadow:0 0 0 4px rgba(147,197,253,.18)}
+/* 平台与模式显隐隔离 */
 :host([data-platform="gemini"]) #chatgptOnly,
+:host([data-platform="gemini"]) #projBox,
 :host([data-platform="gemini"]) #archivedLabel,
 :host([data-platform="gemini"]) #attLabel,
 :host([data-platform="chatgpt"]) #geminiOnly,
@@ -2119,100 +2129,99 @@ input[type=date]::-webkit-calendar-picker-indicator{filter:invert(1);opacity:.82
 :host([data-main-mode="conversation"]) #drBox,
 :host([data-main-mode="conversation"]) #drOnlyLabel{display:none !important}
 #drOnlyLabel[hidden],#drBox[hidden]{display:none !important}
-/* 增量状态与快捷操作 */
+/* 增量标记与行内预览 */
 #panel .tag.done{background:#123d2e;color:#6ee7b7}
 #panel .tag.undone{background:#453418;color:#fde68a}
-.item .pv{flex:0 0 auto;min-height:25px;padding:2px 9px;font-size:.77em;opacity:0;transition:opacity .12s;border-color:#394860}
+.item .pv{flex:0 0 auto;min-height:24px;padding:2px 9px;font-size:.76em;opacity:0;transition:opacity .12s;border-color:#38475e}
 .item:hover .pv,.item:focus-within .pv{opacity:1}
 button.onFilter{background:#2563eb;border-color:#2563eb;color:#fff}
 button.onFilter:hover:not(:disabled){background:#1d4ed8;border-color:#1d4ed8;color:#fff}
-/* 通知提示（不遮挡输入区，自动消失） */
+/* 窄屏自适应：自动切换上下堆叠避免横向溢出 */
+@media (max-width:680px){
+  header{flex-wrap:wrap}
+  #cfgTop{flex-wrap:wrap}
+  #workspace{flex-direction:column}
+  #projBox{width:100%;flex:0 0 auto;max-height:150px;border-right:0;border-bottom:1px solid #283548}
+}
+/* 通知与预览弹层 */
 #toast{position:fixed;z-index:2147483200;left:50%;top:58px;transform:translateX(-50%);background:#1d4ed8;color:#fff;border:1px solid #93c5fd;border-radius:10px;padding:9px 16px;font-size:.85em;font-weight:600;box-shadow:0 10px 34px rgba(0,0,0,.5);max-width:min(560px,calc(100vw - 40px));pointer-events:none;opacity:0;transition:opacity .25s,top .25s}
 #toast.show{opacity:1;top:62px}
-/* 单条内容预览层 */
 #preview{position:fixed;inset:0;z-index:2147483100;background:rgba(7,11,18,.74);display:flex;align-items:center;justify-content:center;padding:24px}
 #preview[hidden]{display:none}
-#prevCard{width:min(860px,100%);max-height:calc(100vh - 48px);background:#141b27;border:1px solid #2e3b50;border-radius:14px;box-shadow:0 24px 72px rgba(0,0,0,.68);display:flex;flex-direction:column;overflow:hidden;color:#f1f5f9}
-#prevHead{display:flex;align-items:center;gap:10px;padding:12px 16px;background:#192232;border-bottom:1px solid #293548;color:#f1f5f9}
+#prevCard{width:min(860px,100%);max-height:calc(100vh - 48px);background:#131a26;border:1px solid #2b384d;border-radius:14px;box-shadow:0 24px 72px rgba(0,0,0,.68);display:flex;flex-direction:column;overflow:hidden;color:#f1f5f9}
+#prevHead{display:flex;align-items:center;gap:10px;padding:12px 16px;background:#182131;border-bottom:1px solid #283548;color:#f1f5f9}
 #prevHead b{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#prevBody{flex:1;overflow:auto;margin:0;padding:18px 22px;white-space:pre-wrap;word-break:break-word;font:13.5px/1.7 ui-monospace,Consolas,"Microsoft YaHei",monospace;color:#e2e8f0;background:#0e131c}
+#prevBody{flex:1;overflow:auto;margin:0;padding:18px 22px;white-space:pre-wrap;word-break:break-word;font:13.5px/1.7 ui-monospace,Consolas,"Microsoft YaHei",monospace;color:#e2e8f0;background:#0d121b}
 </style>
 <button id="fab" title="大模型网页端对话导出（Alt+Shift+E）" aria-label="打开大模型网页端对话导出面板"><span aria-hidden="true">⇩</span><span>导出</span></button>
 <div id="panel" hidden role="dialog" aria-modal="false" aria-labelledby="panelTitle">
-  <header id="panelHead"><b id="panelTitle">大模型网页端对话导出</b><span class="plat" id="platBadge"></span><span class="sp"></span><button class="sm ghost" id="quickCur" title="无需扫描，直接导出当前打开的对话">⚡ 当前对话</button><button class="sm ghost icon" id="close" title="关闭面板（Esc）" aria-label="关闭面板">✕</button></header>
-  <div id="mainMode" role="tablist" aria-label="导出主模式">
-    <div class="tabs">
-      <button data-main="conversation" class="on" role="tab" aria-selected="true">💬 导出对话</button>
-      <button data-main="files" role="tab" aria-selected="false">📁 导出模型生成的文件</button>
+  <header id="panelHead">
+    <b id="panelTitle">大模型网页端对话导出</b><span class="plat" id="platBadge"></span>
+    <span class="sp"></span>
+    <div id="mainMode" role="tablist" aria-label="导出主模式">
+      <div class="tabs">
+        <button data-main="conversation" class="on" role="tab" aria-selected="true">💬 导出对话</button>
+        <button data-main="files" role="tab" aria-selected="false">📁 模型文件</button>
+      </div>
     </div>
-  </div>
+    <button class="sm ghost" id="quickCur" title="无需扫描，直接导出当前打开的对话">⚡ 当前对话</button>
+    <button class="sm ghost icon" id="close" title="关闭面板（Esc）" aria-label="关闭面板">✕</button>
+  </header>
   <div id="cfg">
-    <div class="row" id="cfgTop">
+    <div id="cfgTop">
       <div id="chatgptOnly" style="display:contents">
-        <span class="lbl">范围</span>
         <div class="tabs" id="scopeTabs" role="tablist" aria-label="导出范围模式">
           <button data-mode="project" class="on" role="tab" aria-selected="true">按项目</button>
           <button data-mode="conversation" role="tab" aria-selected="false">按对话</button>
           <button data-mode="all" role="tab" aria-selected="false">全部</button>
         </div>
-        <button class="sm ghost" id="refreshProj" title="刷新项目列表">刷新</button>
-        <div id="projBox" class="show">
-          <div class="pickerHead"><b>选择项目</b><span style="flex:1"></span><button class="linkbtn" id="projAll">全选</button><button class="linkbtn" id="projNone">清空</button></div>
-          <div id="projList"></div>
-        </div>
       </div>
-      <div id="geminiOnly" style="display:contents"><span class="lbl">范围</span>
-        <select id="gemScope" style="flex:1;min-width:170px"><option value="all">全部对话</option><option value="current">仅当前打开的对话</option></select>
+      <div id="geminiOnly" style="display:contents">
+        <select id="gemScope" aria-label="Gemini 导出范围"><option value="all">全部对话</option><option value="current">仅当前对话</option></select>
       </div>
-      <span style="flex:1"></span>
+      <div id="searchWrap"><input type="text" id="search" placeholder="筛选标题或项目…（/ 聚焦）" aria-label="按标题或项目筛选对话"><button class="sm ghost" id="searchClear" hidden title="清空筛选" aria-label="清空筛选">✕</button></div>
+      <button class="sm ghost" id="onlyUndone" title="仅显示尚未导出过的对话（增量导出）">仅未导出</button>
       <button id="scan">扫描会话</button>
     </div>
-    <div class="row" id="filterRow">
-      <span class="lbl">日期</span>
-      <div class="datewrap"><input type="date" id="from" aria-label="起始日期"><span class="hint">—</span><input type="date" id="to" aria-label="截止日期"></div>
-      <label id="archivedLabel"><input type="checkbox" id="archived"> 含归档</label>
-      <label id="drOnlyLabel" hidden><input type="checkbox" id="drOnly"> 仅深度研究报告</label>
-    </div>
-    <div id="convBox">
-      <div class="pickerHead"><b>指定单条对话</b><span class="hint" id="convHint">粘贴 chatgpt.com/c/… 链接或对话 ID</span></div>
-      <div class="row" style="margin-top:7px"><input type="text" id="convUrl" placeholder="https://chatgpt.com/c/对话ID"><button class="sm" id="addConv">添加对话</button><button class="sm ghost" id="addCurrent">添加当前对话</button></div>
-    </div>
-    <div id="drBox" hidden>
-      <div class="row"><span class="drt">Deep Research 报告（文件导出）</span><span style="flex:1"></span><button class="sm ghost" id="drDetect">检测当前报告</button></div>
-      <select id="drSelect" hidden aria-label="选择要导出的 Deep Research 报告"></select>
-      <div id="drStatus">未检测到当前页报告；请打开目标 Gemini 深度研究报告面板后点击「检测当前报告」，或扫描后批量导出。</div>
-      <div id="drBtns">
-        <button class="sm" id="drMd">导出 MD</button>
-        <button class="sm" id="drPdf">导出 PDF</button>
-        <button class="sm ghost" id="drBatchMd" title="批量导出所有检测到的报告为 MD（ZIP）">批量 MD</button>
-        <button class="sm ghost" id="drBatchPdf" title="批量导出所有检测到的报告为 PDF（合并打印）">批量 PDF</button>
+  </div>
+  <div id="workspace">
+    <aside id="projBox" class="show" aria-label="项目筛选栏">
+      <div class="pickerHead"><b>项目</b><span style="flex:1"></span><button class="linkbtn" id="projAll">全选</button><button class="linkbtn" id="projNone">清空</button><button class="linkbtn" id="refreshProj" title="刷新项目列表">↻</button></div>
+      <div id="projList"></div>
+    </aside>
+    <section id="mainPane">
+      <div id="convBox">
+        <input type="text" id="convUrl" placeholder="粘贴 https://chatgpt.com/c/对话ID 或 ID" aria-label="指定单条对话链接">
+        <button class="sm" id="addConv">添加</button>
+        <button class="sm ghost" id="addCurrent">添加当前对话</button>
+        <span class="hint" id="convHint" hidden>粘贴 chatgpt.com/c/… 链接或对话 ID</span>
       </div>
-    </div>
+      <div id="drBox" hidden>
+        <div class="row"><span class="drt">Deep Research 报告（文件导出）</span><span style="flex:1"></span><label id="drOnlyLabel" hidden><input type="checkbox" id="drOnly"> 仅深度研究报告</label><button class="sm ghost" id="drDetect">检测当前报告</button></div>
+        <select id="drSelect" hidden aria-label="选择要导出的 Deep Research 报告"></select>
+        <div id="drStatus">未检测到当前页报告；请打开目标 Gemini 深度研究报告面板后点击「检测当前报告」，或扫描后批量导出。</div>
+        <div id="drBtns">
+          <button class="sm" id="drMd">导出 MD</button>
+          <button class="sm" id="drPdf">导出 PDF</button>
+          <button class="sm ghost" id="drBatchMd" title="批量导出所有检测到的报告为 MD（ZIP）">批量 MD</button>
+          <button class="sm ghost" id="drBatchPdf" title="批量导出所有检测到的报告为 PDF（合并打印）">批量 PDF</button>
+        </div>
+      </div>
+      <div id="listMeta">
+        <span id="stat">尚未扫描</span>
+        <span style="flex:1"></span>
+        <select id="sortBy" aria-label="对话排序">
+          <option value="updated_desc">最新更新</option><option value="updated_asc">最早更新</option><option value="title_asc">标题 A-Z</option>
+        </select>
+        <button class="linkbtn" id="selAll">全选</button>
+        <button class="linkbtn" id="selNone">清空</button>
+      </div>
+      <div id="list"></div>
+    </section>
   </div>
-  <div id="tools">
-    <div id="searchWrap"><input type="text" id="search" placeholder="筛选标题或项目…（/ 聚焦）" aria-label="按标题或项目筛选对话"><button class="sm ghost" id="searchClear" hidden title="清空筛选" aria-label="清空筛选">✕</button></div>
-    <button class="sm ghost" id="onlyUndone" title="仅显示尚未导出过的对话（增量导出）">仅未导出</button>
-    <select id="sortBy" aria-label="对话排序">
-      <option value="updated_desc">最新更新</option><option value="updated_asc">最早更新</option><option value="title_asc">标题 A-Z</option>
-    </select>
-  </div>
-  <div id="listMeta">
-    <span id="stat">尚未扫描</span>
-    <span style="flex:1"></span>
-    <button class="linkbtn" id="selAll">全选</button>
-    <button class="linkbtn" id="selNone">清空</button>
-  </div>
-  <div id="list"></div>
   <div id="foot">
-    <div id="summary">将导出 <b>0</b> 条对话 · Markdown · 4 并发</div>
-    <div class="row" id="actionRow">
-      <button class="sm" id="optBtn" aria-expanded="false" title="展开或收起格式、内容与打包选项">导出选项 ▾</button>
-      <span style="flex:1"></span>
-      <button class="sm" id="pause" hidden disabled>暂停</button>
-      <button class="sm" id="cancel" hidden disabled>取消</button>
-      <button class="cta" id="start">开始导出</button>
-    </div>
     <div id="optPanel" class="fold" hidden>
+      <div class="optHead"><span>导出选项与高级筛选</span><button class="linkbtn" id="optClose" type="button">收起 ✕</button></div>
       <div class="row" id="fmtRow">
         <span class="lbl">格式</span>
         <label><input type="checkbox" class="fmt" value="md" checked> Markdown</label>
@@ -2237,11 +2246,23 @@ button.onFilter:hover:not(:disabled){background:#1d4ed8;border-color:#1d4ed8;col
           <option value="1">1 保守</option><option value="2">2</option><option value="4" selected>4 推荐</option><option value="6">6</option><option value="8">8 激进</option>
         </select>
       </div>
+      <div class="row" id="filterRow">
+        <span class="lbl">日期</span>
+        <div class="datewrap"><input type="date" id="from" aria-label="起始日期"><span class="hint">—</span><input type="date" id="to" aria-label="截止日期"></div>
+        <label id="archivedLabel"><input type="checkbox" id="archived"> 含归档</label>
+      </div>
+    </div>
+    <div class="row" id="actionRow">
+      <button class="sm" id="optBtn" aria-expanded="false" title="展开或收起格式、打包与日期筛选">导出选项 ▾</button>
+      <div id="summary">将导出 <b>0</b> 条 · MD · 4 并发</div>
+      <button class="sm" id="pause" hidden disabled>暂停</button>
+      <button class="sm" id="cancel" hidden disabled>取消</button>
+      <button class="cta" id="start">开始导出</button>
     </div>
     <div id="confirmBar" role="alert"><span id="confirmText"></span><span style="flex:1"></span><button class="sm ghost" id="confirmNo">返回调整</button><button class="sm primary" id="confirmYes">确认导出</button></div>
     <div id="progRow"><span id="progText"></span><div id="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div></div>
     <div id="failBox"><div class="fh"><b>部分对话导出失败</b><span id="failSummary"></span><span style="flex:1"></span><button class="sm" id="retryFail">仅重试失败项</button><button class="sm ghost" id="failClose">收起</button></div><div id="failList"></div></div>
-    <div class="row" id="footMeta"><div id="status" role="status" aria-live="polite" aria-atomic="true">已识别当前站点，点击「扫描会话」加载对话列表。</div><span id="footBadge" title="大模型网页端对话导出 v${CBE_VERSION}"><span class="fv">v${CBE_VERSION}</span><button id="checkUpdate" title="从更新地址检查是否有新版本" aria-label="检查脚本更新">检查更新</button></span></div>
+    <div class="row" id="footMeta"><div id="status" role="status" aria-live="polite" aria-atomic="true">已识别当前站点，点击「扫描」加载对话列表。</div><span id="footBadge" title="大模型网页端对话导出 v${CBE_VERSION}"><span class="fv">v${CBE_VERSION}</span><button id="checkUpdate" title="从更新地址检查是否有新版本" aria-label="检查脚本更新">检查更新</button></span></div>
   </div>
 </div>
 <div id="preview" hidden role="dialog" aria-modal="true" aria-labelledby="prevTitle">
@@ -2352,10 +2373,10 @@ function updateScopeUI() {
   $('drOnlyLabel').hidden = !showDr;
   if ($('drBox')) $('drBox').hidden = !showDr;
   if (PLATFORM === 'gemini') {
-    $('scan').textContent = '扫描 Gemini 会话';
+    $('scan').textContent = '扫描';
     setStatus(showDr
-      ? '已切换至文件导出模式：可勾选对话批量打包模型生成文件，或在上方直接定位导出 Deep Research 报告（MD / PDF）。'
-      : '已自动识别 Gemini：点击「扫描会话」批量导出对话；如需导出 Deep Research 报告或模型生成文件，请切换顶部「导出模型生成的文件」。', 'info');
+      ? '文件导出模式：可批量打包模型生成文件，或在上方直接定位导出 Deep Research 报告（MD / PDF）。'
+      : '已识别 Gemini：点击「扫描」加载对话；如需导出 Deep Research 报告或模型文件，请切至顶部「模型文件」。', 'info');
     return;
   }
   const mode = state.scopeMode;
@@ -2366,8 +2387,8 @@ function updateScopeUI() {
   });
   $('projBox').classList.toggle('show', mode === 'project');
   $('convBox').classList.toggle('show', mode === 'conversation');
-  $('scan').textContent = mode === 'project' ? '扫描所选项目' : mode === 'conversation' ? '扫描可选对话' : '扫描全部会话';
-  setStatus('已自动识别 ChatGPT：点击「扫描会话」。范围默认包含真实项目与根目录对话。', 'info');
+  $('scan').textContent = '扫描';
+  setStatus('已识别 ChatGPT：在左侧勾选项目后点「扫描」，或在右侧勾选对话开始导出。', 'info');
 }
 function updateSummary() {
   const n = (PLATFORM === 'chatgpt' && state.scopeMode === 'project')
@@ -2381,13 +2402,14 @@ function updateSummary() {
     : { project: '按项目', conversation: '按对话', all: '全部' }[state.scopeMode];
   if (isFiles) {
     const what = [$('fileModeGen').checked ? '生成文件' : '', $('fileModeAtt').checked ? '附件' : ''].filter(Boolean).join('+') || '未选内容';
-    setHTML($('summary'), `将导出 <b>${n}</b> 条中的 ${esc(what)} · ${esc(scope)} · ${conc} 并发`);
+    const drTag = (PLATFORM === 'gemini' && $('drOnly').checked) ? ' · 仅DR' : '';
+    setHTML($('summary'), `已选 <b>${n}</b> 条 · ${esc(what)}${drTag} · ${conc}并发`);
   } else {
     const extras = [
       $('attachments').checked ? '附件' : '',
       $('genFiles').checked ? '文件' : ''
     ].filter(Boolean).join('+');
-    setHTML($('summary'), `将导出 <b>${n}</b> 条 · ${esc(scope)} · ${esc(fmts)} · ${conc} 并发${extras ? ' · ' + esc(extras) : ''}`);
+    setHTML($('summary'), `已选 <b>${n}</b> 条 · ${esc(fmts)} · ${conc}并发${extras ? ' · ' + esc(extras) : ''}`);
   }
   return n;
 }
@@ -2439,6 +2461,7 @@ function openPanel() {
 }
 function closePanel() {
   if (state.running) { setStatus('导出进行中，请先暂停或取消后再关闭', 'warn'); return; }
+  setOptOpen(false);
   $('panel').hidden = true;
   $('confirmBar').classList.remove('show');
   $('fab').focus();
@@ -2482,14 +2505,18 @@ async function checkScriptUpdate() {
   }
 }
 $('checkUpdate').onclick = checkScriptUpdate;
-/* 单层折叠：仅保留「导出选项 ▾」，点击切换并保持无障碍状态与箭头方向同步 */
-$('optBtn').onclick = () => {
+/* 单层浮层折叠：仅保留「导出选项 ▾」，向上浮出不挤压对话列表，点空白处自动收起 */
+function setOptOpen(open) {
   const btn = $('optBtn'), panel = $('optPanel');
-  panel.hidden = !panel.hidden;
-  const expanded = !panel.hidden;
-  btn.setAttribute('aria-expanded', String(expanded));
-  btn.textContent = expanded ? '导出选项 ▴' : '导出选项 ▾';
-};
+  panel.hidden = !open;
+  btn.setAttribute('aria-expanded', String(open));
+  btn.textContent = open ? '导出选项 ▴' : '导出选项 ▾';
+}
+$('optBtn').onclick = e => { if (e && e.stopPropagation) e.stopPropagation(); setOptOpen($('optPanel').hidden); };
+if ($('optClose')) $('optClose').onclick = () => setOptOpen(false);
+$('panel').addEventListener('click', e => {
+  if (!$('optPanel').hidden && e.target && e.target.closest && !e.target.closest('#optPanel,#optBtn')) setOptOpen(false);
+});
 /* 面板复位：固定顶栏居中入口，双击标题栏可复位拖动后的面板位置 */
 function applyDock() {
   state.dock = 'toolbar';
@@ -3002,9 +3029,8 @@ async function doExport({ retry = false, confirmed = false, ids = null } = {}) {
         const rate = state.doneCount / elapsed;
         const etaSec = Math.ceil((state.totalCount - state.doneCount) / Math.max(rate, 0.01));
         const eta = etaSec >= 60 ? `${Math.floor(etaSec / 60)} 分 ${etaSec % 60} 秒` : `${etaSec} 秒`;
-        setProgress(state.doneCount / state.totalCount * 100, `已处理 ${state.doneCount}/${state.totalCount} · 约剩 ${eta}`);
-        if (state.doneCount % 5 === 0 || state.doneCount === state.totalCount)
-          setStatus(`导出中 ${state.doneCount}/${state.totalCount}（${concurrency} 并发）${state.failures.length ? `，失败 ${state.failures.length}` : ''}`);
+        setProgress(state.doneCount / state.totalCount * 100, `${state.doneCount}/${state.totalCount} · 约剩 ${eta}`);
+        setStatus(`正在导出（${concurrency} 并发）${state.failures.length ? ` · 已失败 ${state.failures.length} 条` : '…'}`);
         if (concurrency === 1) await smartDelay('DETAIL');
       }
     };
@@ -3312,6 +3338,7 @@ document.addEventListener('keydown', e => {
   }
   if (!$('preview').hidden && e.key === 'Escape') { e.preventDefault(); closePreview(); return; }
   if (!$('panel').hidden && e.key === 'Escape') {
+    if (!$('optPanel').hidden) { e.preventDefault(); setOptOpen(false); return; }
     if (state.running) { setStatus('导出进行中，请先暂停或取消后再关闭', 'warn'); return; }
     e.preventDefault(); closePanel();
   } else if (!$('panel').hidden && e.key === '/' && !/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName || '')) {

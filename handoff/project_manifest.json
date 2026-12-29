@@ -2,11 +2,11 @@
   "id": "llm-export",
   "title": "大模型网页端对话导出",
   "card_title": "大模型网页端对话导出",
-  "version": "v2.5.2",
+  "version": "v3.0.0",
   "status": "live",
   "category": "userscript",
   "summary": "批量导出 ChatGPT 与 Gemini 对话、模型生成文件与纯净 Deep Research 报告",
-  "description": "自动识别 ChatGPT 与 Gemini 网页端，顶部双模式职责分明：「导出对话」专注批量导出对话正文，「导出模型生成的文件」整合图片/文档/音视频与纯净 Deep Research 报告导出（MD/PDF）；单层折叠精简界面，MIT 开源，兼容暴力猴与篡改猴，全程本地零依赖。",
+  "description": "自动识别 ChatGPT 与 Gemini 网页端，v3.0.0 全新双栏宽阔工作区 + 浮层选项抽屉，彻底消除列表挤压与遮挡；顶部双模式职责分明（「导出对话」专注正文，「模型文件」整合图片/文档/音视频与纯净 Deep Research 报告），MIT 开源，兼容暴力猴与篡改猴，全程本地零依赖。",
   "tags": [
     "UserScript",
     "ChatGPT",
@@ -15,7 +15,7 @@
     "零依赖"
   ],
   "access": "public_download_only",
-  "last_verified": "2026-12-30T03:45:00+08:00",
+  "last_verified": "2026-12-30T03:55:00+08:00",
   "docs": {
     "readme": "handoff/README_项目交接文档.md",
     "manifest": "handoff/project_manifest.json",
@@ -52,14 +52,14 @@
     "stack": "Vanilla JavaScript single-file UserScript (ES2020, @grant none, Violentmonkey + Tampermonkey); publish CLI: Python 3 + paramiko; no build step",
     "centos7_compatible": true,
     "estimated_ram_mb": 0,
-    "estimated_disk_kb": 235,
-    "estimated_bandwidth_kbit_per_download": 1503,
+    "estimated_disk_kb": 237,
+    "estimated_bandwidth_kbit_per_download": 1518,
     "gpu_required": false,
     "external_api_required": false,
     "build_cmd": "node --check \"ChatGPT会话批量导出.user.js\" && python tools/publish_userscript.py --check",
     "artifact_path": "ChatGPT会话批量导出.user.js",
-    "artifact_sha256_lf": "961b7db9802b2cbc25b17eb8793205c835204df388e9a5cf198594d00f07d3dc",
-    "artifact_size_bytes_lf": 187847,
+    "artifact_sha256_lf": "484bdc9cc242a31930c6672dfbeec365dc04ac49d4cf354f534ebdbe5d3e4cc7",
+    "artifact_size_bytes_lf": 189730,
     "persist_paths": [
       "/opt/openremote/userscripts/cbe.user.js",
       "/opt/openremote/userscripts/install.html",
@@ -94,8 +94,8 @@
     "card_title": "大模型网页端对话导出",
     "source_file": "/opt/sine-website/projects.js",
     "status_label": "已发布",
-    "version_label": "v2.5.2",
-    "note": "v2.5.2 已发布上线（将 Deep Research 报告导出整合归入文件导出模式，并升级文件模式纯净 DR 报告输出），待网站管家同步主页 projects.js 版本号至 v2.5.2。"
+    "version_label": "v3.0.0",
+    "note": "v3.0.0 已发布上线（全新双栏宽阔工作区 820×740 + 浮层选项抽屉 + 防遮挡入口 + DR 归属文件导出），待网站管家同步主页 projects.js 版本号至 v3.0.0。"
   },
   "artifacts": [
     {
@@ -103,8 +103,8 @@
       "local_path": "ChatGPT会话批量导出.user.js",
       "server_url": "https://sine.yn.cn/userscript/cbe.user.js",
       "server_path": "/opt/openremote/userscripts/cbe.user.js",
-      "size_bytes_lf": 187847,
-      "sha256_lf": "961b7db9802b2cbc25b17eb8793205c835204df388e9a5cf198594d00f07d3dc"
+      "size_bytes_lf": 189730,
+      "sha256_lf": "484bdc9cc242a31930c6672dfbeec365dc04ac49d4cf354f534ebdbe5d3e4cc7"
     },
     {
       "role": "one-click install page",
@@ -112,7 +112,7 @@
       "server_url": "https://sine.yn.cn/userscript/install.html",
       "server_path": "/opt/openremote/userscripts/install.html",
       "size_bytes_lf": 6385,
-      "sha256_lf": "4ca1b9bc8c9139114d8617e9da7c08611fd11216cc5200b36f86655d966eee19"
+      "sha256_lf": "aa1e948a29ed2c4f7ced8a02c419ef4cadc93575e732fcd33d2a0f00820f7a14"
     },
     {
       "role": "offline HTML tool (live)",
@@ -148,7 +148,7 @@
     "secrets_in_repo": false
   },
   "todo": [
-    "Sync personal homepage /opt/sine-website/projects.js llm-export entry to v2.5.2",
+    "Sync personal homepage /opt/sine-website/projects.js llm-export entry to v3.0.0",
     "Track Let's Encrypt TLS certificate renewal on sine.yn.cn before 2027-03-24"
   ]
 }
