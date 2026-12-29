@@ -47,7 +47,7 @@ function makeShim(hostname) {
     removeItem: k => store.delete(k), key: () => null, get length() { return store.size; }
   });
   const location = { hostname, origin: 'https://' + hostname, href: 'https://' + hostname + '/', pathname: '/' };
-  const fetchImpl = async () => new Response('// @version      3.0.1', { status: 200 });
+  const fetchImpl = async () => new Response('// @version      3.1.0', { status: 200 });
   const win = {
     fetch: fetchImpl, addEventListener() {}, open() {},
     WIZ_global_data: { SNlM0e: 'TOK', cfb2h: 'BL', FdrFJe: '999999' }
@@ -68,7 +68,7 @@ function makeShim(hostname) {
 (async () => {
   const s = makeShim('chatgpt.com');
   const h = s.html();
-  assert(s.api.CBE_VERSION === '3.0.1', '版本未升级');
+  assert(s.api.CBE_VERSION === '3.1.0', '版本未升级');
 
   // 1) 双栏宽阔工作区 + 唯一浮层折叠抽屉（不挤压列表）
   assert(/id="workspace"/.test(h) && /id="mainPane"/.test(h), '缺少双栏工作区容器 #workspace/#mainPane');
@@ -119,5 +119,5 @@ function makeShim(hostname) {
   assert(g.elements.get('drBox').hidden === true && g.elements.get('drOnlyLabel').hidden === true, '切回聊天导出模式应重新隐藏 Deep Research 区块');
 
   console.log('[v3.0 双栏 UI] OK：双栏宽阔工作区、浮层选项不挤压列表、防遮挡入口、DR 归属文件模式');
-  console.log('ALL PASS v3.0.1');
+  console.log('ALL PASS v3.1.0');
 })().catch(e => { console.error('FAIL:', e.message); process.exit(1); });

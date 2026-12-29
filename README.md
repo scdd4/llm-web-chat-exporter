@@ -1,16 +1,28 @@
 # 大模型网页端对话导出（LLM Web Chat Exporter）
 
-面向 **ChatGPT** 与 **Gemini** 网页端的油猴用户脚本：直连浏览器已登录会话，批量导出对话正文、模型生成文件与纯净 Deep Research 报告。全程在浏览器本地处理，零第三方依赖、不上传用户数据。
+面向 **ChatGPT** 与 **Gemini** 网页端的开源导出工具（同时提供 **Chrome / Edge Manifest V3 浏览器扩展** 与 **油猴用户脚本** 双形态，共享单一核心源码）：直连浏览器已登录会话，批量导出对话正文、模型生成文件与纯净 Deep Research 报告。全程在浏览器本地处理，零第三方依赖、不上传用户数据。
 
-- 当前版本：**v3.0.1**
+- 当前版本：**v3.1.0**
 - 作者：**Sine**
 - 许可：**MIT**（见 [LICENSE](LICENSE)，任何人可自由安装、使用、分发与部署）
-- 兼容管理器：**暴力猴（Violentmonkey）**、**篡改猴（Tampermonkey）**
+- 支持形态：**Chrome / Edge 原生扩展（Manifest V3）**、**暴力猴（Violentmonkey）**、**篡改猴（Tampermonkey）**
 - 脚本标识：`@name 大模型网页端对话导出`；项目短 ID：`llm-export`
-- 官方一键安装页：`https://sine.yn.cn/userscript/install.html`（可下载单文件 [install.html](install.html)）
-- 官方自动更新地址：`https://sine.yn.cn/userscript/cbe.user.js`（公开只读，由作者域名服务器统一提供）
+- 隐私政策：[docs/privacy-policy.md](docs/privacy-policy.md)（100% 本地处理，零数据上传）
+- 商店上架资料：[store-listing/SUBMISSION_GUIDE.md](store-listing/SUBMISSION_GUIDE.md)（Edge Add-ons / Chrome Web Store 提审包与 1280×800 截图）
+- 官方一键安装页（油猴版）：`https://sine.yn.cn/userscript/install.html`（可下载单文件 [install.html](install.html)）
+- 官方自动更新地址（油猴版）：`https://sine.yn.cn/userscript/cbe.user.js`（公开只读，由作者域名服务器统一提供）
 
-## 快速安装（任何人可用）
+## 快速安装（两种形态任选其一）
+
+### 方式一：Chrome / Edge 浏览器扩展（Manifest V3，免装油猴）
+
+1. 运行 `python tools/build_extension.py`（或直接使用仓库内已同步的 `extension/` 目录与 `dist/llm-web-chat-exporter-mv3-v3.1.0.zip`）。
+2. 在 Edge 打开 `edge://extensions`（或在 Chrome 打开 `chrome://extensions`），开启右上角「开发人员模式」。
+3. 点击「加载解压缩的扩展」，选择本仓库的 `extension/` 文件夹即可立即使用。
+4. 扩展模式下内置原生 `chrome.downloads` 稳定下载通道与跨源受控抓取（解决预签名附件 CORS 问题），并附工具栏一键弹窗。
+5. 如需向 **Microsoft Edge Add-ons** 或 **Chrome Web Store** 提审上架，请直接按 [store-listing/SUBMISSION_GUIDE.md](store-listing/SUBMISSION_GUIDE.md) 操作。
+
+### 方式二：油猴用户脚本（暴力猴 / 篡改猴）
 
 1. 在 Edge / Chrome 安装 **暴力猴** 或 **篡改猴**（任选其一，不要同时启用两个管理器运行本脚本）。
 2. 打开 **[一键安装页](https://sine.yn.cn/userscript/install.html)**，点击「一键安装脚本」；或下载本仓库的 `ChatGPT会话批量导出.user.js` 拖入管理器导入；或直接打开 **[https://sine.yn.cn/userscript/cbe.user.js](https://sine.yn.cn/userscript/cbe.user.js)** 由管理器拦截安装。
@@ -41,22 +53,28 @@ v3.0.0 全新重构为「双栏宽阔工作区 + 浮层选项」设计，彻底�
 
 | 路径 | 说明 |
 | --- | --- |
-| `ChatGPT会话批量导出.user.js` | 主用户脚本（可直接安装） |
+| `ChatGPT会话批量导出.user.js` | 单一核心源码 / 油猴主脚本（可直接安装） |
+| `extension/` | Chrome / Edge Manifest V3 浏览器扩展源码与双语资源（可直接加载解压缩） |
+| `tools/build_extension.py` | 一键构建 MV3 扩展包、生成原创图标与打包 `dist/*.zip` 提审包 |
+| `store-listing/` | Edge / Chrome 商店提审指南、300×300 Logo 与 4 张 1280×800 宣传截图 |
+| `docs/privacy-policy.md` | 中英双语公开隐私政策（商店提审必填 URL） |
 | `install.html` | 可下载的一键安装页（暴力猴 / 篡改猴通用，零依赖） |
-| `handoff/README_项目交接文档.md` | 项目交接与技术核实文档（v2.5.0，唯一真源） |
-| `handoff/project_manifest.json` | 结构化项目清单（v2.5.0，唯一真源） |
+| `handoff/README_项目交接文档.md` | 项目交接与技术核实文档（唯一真源） |
+| `handoff/project_manifest.json` | 结构化项目清单（唯一真源） |
 | `handoff/.env.example` | 发布环境变量模板（无真实凭据） |
-| `CHANGELOG.md` | 按真实版本、时间与源码快照重建的 26 次迭代记录 |
-| `docs/对话历史记录.md` | 按真实时间整理的 39 条历史需求与版本对照 |
+| `CHANGELOG.md` | 按真实版本、时间与源码快照重建的 31 次迭代记录 |
+| `docs/对话历史记录.md` | 按真实时间整理的历史需求与版本对照 |
 | `tools/publish_userscript.py` | 将脚本发布到自有服务器的示例脚本（全量环境变量配置） |
 | `examples/Caddyfile.userscript.example` | Caddy 静态路由与 CORS 示例 |
 | `examples/ChatGPT对话批量导出工具.html` | 早期离线原型（历史留存） |
-| `tests/` | Node 模拟回归测试与本地预览生成器 |
+| `tests/` | 8 组 Node 回归与 MV3 专项测试 + 本地预览生成器 |
 
 ## 本地验证
 
 ```bash
+python tools/build_extension.py
 node --check ChatGPT会话批量导出.user.js
+node tests/cbe2_ext_mv3_test.js
 node tests/cbe2_v301_download_fix_test.js
 node tests/cbe2_v251_dr_targeting_test.js
 node tests/cbe2_v248_ui_polish_test.js
@@ -90,7 +108,7 @@ python tools/publish_userscript.py           # 远端备份 + .tmp/mv 原子发�
 
 ## 版本历史与开发记录
 
-- [CHANGELOG.md](CHANGELOG.md)：按真实迭代时间、版本号与源码哈希重建的 30 次发布记录（v1.0.0 → v3.0.1），每次提交对应一个真实发布版本及其定稿源码。
+- [CHANGELOG.md](CHANGELOG.md)：按真实迭代时间、版本号与源码哈希重建的 31 次发布记录（v1.0.0 → v3.1.0），每次提交对应一个真实发布版本及其定稿源码。
 - [docs/对话历史记录.md](docs/对话历史记录.md)：全部历史真实需求与指令的时间线及版本对照。
 
 数据来源：本对话历史（49 条用户侧消息、1369 次工具调用）与本地文件历史备份（501 个快照条目，其中 325 份为主脚本逐次源码快照）。

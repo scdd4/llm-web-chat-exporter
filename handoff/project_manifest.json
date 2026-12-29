@@ -2,20 +2,20 @@
   "id": "llm-export",
   "title": "大模型网页端对话导出",
   "card_title": "大模型网页端对话导出",
-  "version": "v3.0.1",
+  "version": "v3.1.0",
   "status": "live",
   "category": "userscript",
-  "summary": "批量导出 ChatGPT 与 Gemini 对话、模型生成文件与纯净 Deep Research 报告",
-  "description": "自动识别 ChatGPT 与 Gemini 网页端，v3.0.0 全新双栏宽阔工作区 + 浮层选项抽屉，彻底消除列表挤压与遮挡；顶部双模式职责分明（「导出对话」专注正文，「模型文件」整合图片/文档/音视频与纯净 Deep Research 报告），MIT 开源，兼容暴力猴与篡改猴，全程本地零依赖。",
+  "summary": "批量导出 ChatGPT 与 Gemini 对话、模型生成文件与纯净 Deep Research 报告（支持 Chrome/Edge 扩展与油猴）",
+  "description": "自动识别 ChatGPT 与 Gemini 网页端，同时提供 Chrome/Edge Manifest V3 浏览器扩展与油猴用户脚本双形态；v3.0+ 双栏宽阔工作区 + 浮层选项抽屉，顶部双模式职责分明（「导出对话」专注正文，「模型文件」整合图片/文档/音视频与纯净 Deep Research 报告），MIT 开源，全程本地零数据上传。",
   "tags": [
+    "Chrome/Edge 扩展",
     "UserScript",
     "ChatGPT",
     "Gemini",
-    "MIT",
-    "零依赖"
+    "MIT"
   ],
   "access": "public_download_only",
-  "last_verified": "2026-12-30T04:05:00+08:00",
+  "last_verified": "2026-12-30T04:15:00+08:00",
   "docs": {
     "readme": "handoff/README_项目交接文档.md",
     "manifest": "handoff/project_manifest.json",
@@ -49,17 +49,17 @@
     ]
   },
   "runtime": {
-    "stack": "Vanilla JavaScript single-file UserScript (ES2020, @grant none, Violentmonkey + Tampermonkey); publish CLI: Python 3 + paramiko; no build step",
+    "stack": "Vanilla JavaScript single-source core (Chrome/Edge Manifest V3 Extension + UserScript ES2020 @grant none); build/publish CLI: Python 3 + Pillow + paramiko",
     "centos7_compatible": true,
     "estimated_ram_mb": 0,
-    "estimated_disk_kb": 240,
-    "estimated_bandwidth_kbit_per_download": 1546,
+    "estimated_disk_kb": 260,
+    "estimated_bandwidth_kbit_per_download": 1577,
     "gpu_required": false,
     "external_api_required": false,
-    "build_cmd": "node --check \"ChatGPT会话批量导出.user.js\" && python tools/publish_userscript.py --check",
+    "build_cmd": "python tools/build_extension.py && node --check \"ChatGPT会话批量导出.user.js\" && python tools/publish_userscript.py --check",
     "artifact_path": "ChatGPT会话批量导出.user.js",
-    "artifact_sha256_lf": "36cb6ab5737c148600506f1ef51e057f3f60bee55dfee7e8e5f54a74d8cc8f65",
-    "artifact_size_bytes_lf": 193281,
+    "artifact_sha256_lf": "c01ab76aed8afe628a08bc2c43c3f4cc90dbda2d5c5dcedcd9ea11f6bbe9f9c9",
+    "artifact_size_bytes_lf": 197087,
     "persist_paths": [
       "/opt/openremote/userscripts/cbe.user.js",
       "/opt/openremote/userscripts/install.html",
@@ -94,17 +94,26 @@
     "card_title": "大模型网页端对话导出",
     "source_file": "/opt/sine-website/projects.js",
     "status_label": "已发布",
-    "version_label": "v3.0.1",
-    "note": "v3.0.1 已发布上线（双栏宽阔工作区 + 根治 ChatGPT 假文件下载失败/跨源 CORS 拦截 + 手动保存 ZIP 按钮），待网站管家同步主页 projects.js 版本号至 v3.0.1。"
+    "version_label": "v3.1.0",
+    "note": "v3.1.0 已发布上线（新增 Chrome/Edge Manifest V3 原生浏览器扩展与商店提审包，与油猴脚本共享单一核心源码；含原生 downloads 通道与跨源受控抓取），待网站管家同步主页 projects.js 版本号至 v3.1.0。"
   },
   "artifacts": [
     {
-      "role": "userscript (primary)",
+      "role": "userscript (primary / single source)",
       "local_path": "ChatGPT会话批量导出.user.js",
       "server_url": "https://sine.yn.cn/userscript/cbe.user.js",
       "server_path": "/opt/openremote/userscripts/cbe.user.js",
-      "size_bytes_lf": 193281,
-      "sha256_lf": "36cb6ab5737c148600506f1ef51e057f3f60bee55dfee7e8e5f54a74d8cc8f65"
+      "size_bytes_lf": 197087,
+      "sha256_lf": "c01ab76aed8afe628a08bc2c43c3f4cc90dbda2d5c5dcedcd9ea11f6bbe9f9c9"
+    },
+    {
+      "role": "Chrome/Edge MV3 extension source & store kit",
+      "local_path": "extension/",
+      "build_script": "tools/build_extension.py",
+      "dist_zip_pattern": "dist/llm-web-chat-exporter-mv3-v3.1.0.zip",
+      "store_guide": "store-listing/SUBMISSION_GUIDE.md",
+      "privacy_policy": "docs/privacy-policy.md",
+      "note": "ISOLATED + MAIN dual-world MV3 extension; minimal permissions (downloads, activeTab + scoped host_permissions); zero remote code"
     },
     {
       "role": "one-click install page",
@@ -112,7 +121,7 @@
       "server_url": "https://sine.yn.cn/userscript/install.html",
       "server_path": "/opt/openremote/userscripts/install.html",
       "size_bytes_lf": 6385,
-      "sha256_lf": "02b06525943c628c13d7a7c54ea455a9b059c94c55235393c22f4c164a123f1a"
+      "sha256_lf": "d4bf6e1787650a21ebf244845563b5052935fb94406bd9865a2f58fb1ecb59f"
     },
     {
       "role": "offline HTML tool (live)",
@@ -148,7 +157,8 @@
     "secrets_in_repo": false
   },
   "todo": [
-    "Sync personal homepage /opt/sine-website/projects.js llm-export entry to v3.0.1",
+    "Submit dist/llm-web-chat-exporter-mv3-v3.1.0.zip to Microsoft Edge Add-ons & Chrome Web Store using store-listing/SUBMISSION_GUIDE.md",
+    "Sync personal homepage /opt/sine-website/projects.js llm-export entry to v3.1.0",
     "Track Let's Encrypt TLS certificate renewal on sine.yn.cn before 2027-03-24"
   ]
 }

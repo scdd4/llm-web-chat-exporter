@@ -4,7 +4,7 @@
 
 数据来源：本对话历史（49 条用户侧消息，其中 39 条真实需求；1369 次工具调用）与本地文件历史备份（501 个快照条目，其中 325 份为主脚本逐次源码快照）。
 
-共 30 次正式版本迭代：v1.0.0（2026-12-26 05:48:25）→ v3.0.1（2026-12-30 04:05:00）。每笔提交对应一个真实发布版本及其定稿源码；逐条用户需求见 [docs/对话历史记录.md](docs/对话历史记录.md)。
+共 31 次正式版本迭代：v1.0.0（2026-12-26 05:48:25）→ v3.1.0（2026-12-30 04:15:00）。每笔提交对应一个真实发布版本及其定稿源码；逐条用户需求见 [docs/对话历史记录.md](docs/对话历史记录.md)。
 
 
 | 迭代 | 版本 | 真实时间（+0800） | 源码快照 | 字节 | SHA256 前缀 |
@@ -39,6 +39,7 @@
 | iter-28 | v2.5.2 | 2026-12-30 03:45:00 | git working tree | 191209 | `fac96ab05deb` |
 | iter-29 | v3.0.0 | 2026-12-30 03:55:00 | git working tree | 193119 | `644383fcc70b` |
 | iter-30 | v3.0.1 | 2026-12-30 04:05:00 | git working tree | 196731 | `9bd4d91160ae` |
+| iter-31 | v3.1.0 | 2026-12-30 04:15:00 | git working tree | 200624 | `ddf0763b1809` |
 
 
 ## iter-01 · v1.0.0 — 直连已登录会话的 ChatGPT 批量导出首版
@@ -336,3 +337,13 @@
 - **根因修复 1（杜绝 1200 个假文件 404）**：重构 `collectAttachments()` 仅遍历当前主线可见消息节点（不再扫隐藏 tool/browsing/thoughts/弃用分支），严禁误抓任意 `part.id`；引入 `isChatGptFileId()` 校验并同时兼容 `file-service://file-...` 与 `sediment://file_...`（含 `/backend-api/files/download/file_...` 404 回退）；同时勾选附件与模型输出文件时自动去重，不再重复下载两遍
 - **根因修复 2（跨源签名链接 CORS 失败）**：新增 `fetchSignedOrDirect()`，对 `files.oaiusercontent.com` 等跨源预签名下载链接优先用 `credentials: 'omit'`（避免 `Access-Control-Allow-Origin: *` 与 `credentials: 'include'` 冲突导致的 `Failed to fetch`），仅 401/403 时回退 `include`
 - **根因修复 3（长导出后大 ZIP 被浏览器静默拦截 & 提速）**：`createZip()` 对已压缩二进制媒体/文档跳过 deflate（改用 STORE）大幅降内存与提速；导出完成后保留 `state.lastZip` 并在底栏显示 **「⬇ 保存 ZIP」** 手动按钮，即使长耗时导致浏览器拦截自动 `a.click()` 也可一键重新保存；新增专项测试 `tests/cbe2_v301_download_fix_test.js`
+
+
+## iter-31 · v3.1.0 — 正式支持 Chrome / Edge Manifest V3 浏览器扩展与商店上架提审包
+
+- 真实时间：2026-12-30 04:15:00 +0800
+- 源码信息：200624 字节（LF 197087 字节） · SHA256 `ddf0763b180918ced8a66dcd010904a9eda057afe158aa727c5bb1db2a36746b`（LF `c01ab76aed8a`）
+- 触发需求：将工具正式打包为 Chrome / Edge 浏览器扩展并完成测试与商店提审准备
+- **单源码双形态架构**：`ChatGPT会话批量导出.user.js` 保持唯一核心真源，新增 `CBE_IS_EXTENSION` 编译开关与 `MAIN ↔ ISOLATED` 安全桥接（`extBridgeCall` / `extFetchResponse`）；通过 `tools/build_extension.py` 自动构建合规 MV3 扩展包 `extension/core.js`（剥离 UserScript 头部与远程更新地址，零远程代码引用）并打包 `dist/llm-web-chat-exporter-mv3-v3.1.0.zip`
+- **MV3 原生能力与最小权限**：新增 `extension/`（`manifest.json`、`background.js`、`bridge.js`、`popup.html`、`popup.js`、中英双语 `_locales`、原创 16/32/48/128 PNG 图标），仅申请 `downloads` + `activeTab` 与受限 `host_permissions`；支持跨源签名文件 CORS 回退下载、`chrome.downloads` 稳定触发保存、工具栏弹窗一键开关导出面板；扩展模式下自动隐藏「检查更新」按钮
+- **商店合规与自动化验证**：新增中英双语隐私政策 `docs/privacy-policy.md`、Edge / Chrome 上架提审指南 `store-listing/SUBMISSION_GUIDE.md`、300×300 商店 Logo 与 4 张 1280×800 宣传截图；新增 `tests/cbe2_ext_mv3_test.js` 覆盖 Manifest 门禁、Background 来源/域名/文件名安全校验与端到端桥接测试，全部 8 套 Node 测试与实机 Edge 未打包加载校验通过

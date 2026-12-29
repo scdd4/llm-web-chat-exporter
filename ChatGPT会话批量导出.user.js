@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         大模型网页端对话导出
 // @namespace    https://workbuddy.local/chatgpt-export
-// @version      3.0.1
+// @version      3.1.0
 // @description  大模型网页端对话导出：自动识别 ChatGPT / Gemini，全新双栏宽阔工作区布局，彻底消除列表挤压与元素遮挡。顶部集成「导出对话」与「导出模型生成的文件」双主模式（Deep Research 报告导出归入文件模式，精准定位报告面板与 RPC 文档）；左侧独立项目栏 + 右侧大视野对话列表 + 浮层式「导出选项 ▾」单层折叠抽屉 + 面板右下角版本号与检查更新。兼容暴力猴与篡改猴，全程本地处理，零外部依赖。
 // @author       Sine
 // @match        https://chatgpt.com/*
@@ -19,7 +19,8 @@
 const PLATFORM = /gemini\.google\.com/i.test(location.hostname) ? 'gemini' : 'chatgpt';
 const PLATFORM_LABEL = PLATFORM === 'gemini' ? 'Gemini' : 'ChatGPT';
 const TAG = '[大模型网页端对话导出]';
-const CBE_VERSION = '3.0.1';
+const CBE_VERSION = '3.1.0';
+const CBE_IS_EXTENSION = false;
 const UPDATE_URL = 'https://sine.yn.cn/userscript/cbe.user.js';
 const FENCE = String.fromCharCode(96).repeat(3);
 const STORE_PREFIX = 'cbe2:detail:';
@@ -142,11 +143,72 @@ function uniquePath(name, used) {
   used.add(n.toLowerCase());
   return n;
 }
+/* ---------- MV3 浏览器扩展桥接（仅扩展版启用，油猴脚本模式零开销） ---------- */
+let extSeq = 0;
+const extPending = new Map();
+if (CBE_IS_EXTENSION && typeof window.addEventListener === 'function') {
+  window.addEventListener('message', e => {
+    if (e.source !== window || !e.data || e.data.__cbe2Ext !== 'res') return;
+    const p = extPending.get(e.data.id);
+    if (!p) return;
+    extPending.delete(e.data.id);
+    clearTimeout(p.timer);
+    if (e.data.ok) p.resolve(e.data.result);
+    else p.reject(new Error(e.data.error || '扩展桥接调用失败'));
+  });
+}
+function extBridgeCall(action, payload, timeoutMs = 30000) {
+  if (!CBE_IS_EXTENSION || typeof window.postMessage !== 'function') return Promise.reject(new Error('非扩展模式'));
+  return new Promise((resolve, reject) => {
+    const id = 'cbe2_' + (++extSeq) + '_' + Date.now();
+    const timer = setTimeout(() => { extPending.delete(id); reject(new Error('扩展后台响应超时')); }, timeoutMs);
+    extPending.set(id, { resolve, reject, timer });
+    window.postMessage({ __cbe2Ext: 'req', id, action, payload }, location.origin);
+  });
+}
+function b64ToBytes(b64) {
+  const bin = atob(b64);
+  const u8 = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+  return u8;
+}
+async function extFetchResponse(url, credentials = 'omit') {
+  const res = await extBridgeCall('fetchBinary', { url, credentials }, 45000);
+  const bytes = res && res.base64 ? b64ToBytes(res.base64) : new Uint8Array(0);
+  const hdrs = {
+    'content-type': (res && res.contentType) || '',
+    'content-disposition': (res && res.contentDisposition) || ''
+  };
+  return {
+    ok: !!(res && res.ok),
+    status: (res && res.status) || 0,
+    headers: { get: k => hdrs[String(k || '').toLowerCase()] || '' },
+    arrayBuffer: async () => bytes.buffer,
+    text: async () => new TextDecoder().decode(bytes),
+    json: async () => JSON.parse(new TextDecoder().decode(bytes))
+  };
+}
 function dl(blob, name) {
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob); a.download = name;
-  document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  const triggerAnchor = () => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  };
+  /* 扩展模式：25 MB 以内优先走 chrome.downloads API（不受页面手势超时限制），超大包无缝回退锚点+保存按钮 */
+  if (CBE_IS_EXTENSION && blob && blob.size <= 25 * 1024 * 1024 && typeof FileReader !== 'undefined') {
+    try {
+      const fr = new FileReader();
+      fr.onload = () => {
+        extBridgeCall('download', { filename: name, dataUrl: String(fr.result || '') }, 20000)
+          .catch(() => triggerAnchor());
+      };
+      fr.onerror = triggerAnchor;
+      fr.readAsDataURL(blob);
+      return;
+    } catch {}
+  }
+  triggerAnchor();
 }
 /* ---------- 模型输出文件通用工具 ---------- */
 const MIME_EXT = {
@@ -194,7 +256,8 @@ function decodeDataUrl(u) {
   } catch { return null; }
 }
 /* 跨源签名下载链接（oaiusercontent / Azure Blob / S3 / GCS）通常返回 ACAO: *，
-   携带 credentials:'include' 会触发浏览器 CORS 强制拦截；因此跨源先用 omit，仅 401/403 时回退 include */
+   携带 credentials:'include' 会触发浏览器 CORS 强制拦截；因此跨源先用 omit，仅 401/403 时回退 include；
+   扩展模式下若仍遇 CORS，自动走 background Service Worker 无 CORS 限制拉取 */
 async function fetchSignedOrDirect(url, doFetch) {
   let crossOrigin = false;
   try { crossOrigin = new URL(url, location.href).origin !== location.origin; } catch {}
@@ -203,9 +266,20 @@ async function fetchSignedOrDirect(url, doFetch) {
     const r = await doFetch(url, { credentials: 'omit' });
     if (r.status === 401 || r.status === 403) {
       try { const r2 = await doFetch(url, { credentials: 'include' }); if (r2.ok) return r2; } catch {}
+      if (CBE_IS_EXTENSION) {
+        try { const r3 = await extFetchResponse(url, 'include'); if (r3.ok) return r3; } catch {}
+      }
     }
     return r;
   } catch (e) {
+    if (CBE_IS_EXTENSION) {
+      try {
+        const rExt = await extFetchResponse(url, 'omit');
+        if (rExt.ok) return rExt;
+        const rExt2 = await extFetchResponse(url, 'include');
+        if (rExt2.ok) return rExt2;
+      } catch {}
+    }
     return doFetch(url, { credentials: 'include' });
   }
 }
@@ -1786,6 +1860,10 @@ async function drResolvePlaceholder(conv) {
       const timer = setTimeout(() => ctrl.abort(), 8000);
       let resp;
       try { resp = await fetch(url, { credentials: 'include', signal: ctrl.signal }); }
+      catch (fe) {
+        if (CBE_IS_EXTENSION) resp = await extFetchResponse(url, 'include').catch(() => null);
+        else throw fe;
+      }
       finally { clearTimeout(timer); }
       if (!resp || !resp.ok) continue;
       const text = await resp.text();
@@ -2030,7 +2108,7 @@ setHTML(root, `
 :host([data-dock="toolbar"][data-dragged="1"]) #panel{transform:none}
 #panel{position:fixed;width:min(820px,calc(100vw - 36px));max-width:calc(100vw - 20px);height:min(740px,calc(100vh - 84px));background:#131a26;border:1px solid #2b384d;border-radius:16px;box-shadow:0 28px 80px rgba(0,0,0,.68),0 0 0 1px rgba(255,255,255,.04) inset;display:flex;flex-direction:column;overflow:hidden}
 #panel[hidden]{display:none}
-#optPanel[hidden],#pause[hidden],#cancel[hidden],#redownload[hidden]{display:none !important}
+#optPanel[hidden],#pause[hidden],#cancel[hidden],#redownload[hidden],#checkUpdate[hidden]{display:none !important}
 /* 区域 1：统一顶栏（标题 + 主模式切换 + 快捷操作，单排 50px） */
 header{position:relative;padding:9px 14px;background:#182131;border-bottom:1px solid #283548;display:flex;align-items:center;gap:10px;cursor:move;user-select:none;flex:0 0 auto}
 header b{font-size:.98em;font-weight:700;letter-spacing:.2px;white-space:nowrap}
@@ -2518,6 +2596,7 @@ function cmpSemver(a, b) {
   return 0;
 }
 async function checkScriptUpdate() {
+  if (CBE_IS_EXTENSION || !UPDATE_URL) return;
   const btn = $('checkUpdate');
   if (!btn || btn.disabled) return;
   btn.disabled = true;
@@ -2544,6 +2623,14 @@ async function checkScriptUpdate() {
   }
 }
 $('checkUpdate').onclick = checkScriptUpdate;
+if (CBE_IS_EXTENSION && $('checkUpdate')) $('checkUpdate').hidden = true;
+if (CBE_IS_EXTENSION && typeof window.addEventListener === 'function') {
+  window.addEventListener('message', e => {
+    if (e.source !== window || !e.data || e.data.__cbe2Ext !== 'cmd') return;
+    if (e.data.action === 'togglePanel') { $('panel').hidden ? openPanel() : closePanel(); }
+    else if (e.data.action === 'openPanel') { openPanel(); }
+  });
+}
 /* 单层浮层折叠：仅保留「导出选项 ▾」，向上浮出不挤压对话列表，点空白处自动收起 */
 function setOptOpen(open) {
   const btn = $('optBtn'), panel = $('optPanel');
@@ -3440,7 +3527,7 @@ window.__CBE2__ = {
   drReportRoot, drReportRootInfo, drExtractDOM, drFromConversation, drListFromConversation, drIsReportConv, drPrintReports, drDownloadMd,
   drIsPlaceholder, drLooksLikePlan, drStripFrontmatter, drStripNoiseSections, drStripLeadingTitle, drResolvePlaceholder, drFindMarkdownInDoc, drCollectSelected, drDetect,
   drCacheSave, drCacheLookup, drRequestFromTabs, mdToHtml,
-  qualityCheck, buildIndexMd, markExported, cmpSemver, checkScriptUpdate, CBE_VERSION, UPDATE_URL,
+  qualityCheck, buildIndexMd, markExported, cmpSemver, checkScriptUpdate, dl, CBE_VERSION, CBE_IS_EXTENSION, UPDATE_URL,
   setMainMode, doExport,
   getFailures: () => state.failures,
   getFileWarnings: () => state.fileWarnings,

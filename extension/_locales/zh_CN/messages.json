@@ -1,0 +1,11 @@
+{
+  "extName": {
+    "message": "大模型网页端对话导出"
+  },
+  "extShortName": {
+    "message": "AI对话导出"
+  },
+  "extDescription": {
+    "message": "本地批量导出 ChatGPT 与 Gemini 对话正文、模型生成文件与纯净 Deep Research 报告（MD/HTML/JSON/TXT/PDF/ZIP），零服务器上传。"
+  }
+}

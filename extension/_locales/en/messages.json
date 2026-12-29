@@ -1,0 +1,11 @@
+{
+  "extName": {
+    "message": "LLM Web Chat Exporter"
+  },
+  "extShortName": {
+    "message": "Chat Export"
+  },
+  "extDescription": {
+    "message": "Locally batch-export ChatGPT & Gemini chats, generated files, and Deep Research reports to MD/HTML/JSON/PDF/ZIP. Zero upload."
+  }
+}

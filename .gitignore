@@ -25,3 +25,6 @@ tests/cbe2_harness_*.html
 Thumbs.db
 .vscode/
 .idea/
+
+# 扩展商店提审打包产物（由 tools/build_extension.py 按需生成，不入 Git）
+dist/
