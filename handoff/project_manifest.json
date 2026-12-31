@@ -2,7 +2,7 @@
   "id": "llm-export",
   "title": "大模型网页端对话导出",
   "card_title": "大模型网页端对话导出",
-  "version": "v3.1.0",
+  "version": "v3.2.0",
   "status": "live",
   "category": "userscript",
   "summary": "批量导出 ChatGPT 与 Gemini 对话、模型生成文件与纯净 Deep Research 报告（支持 Chrome/Edge 扩展与油猴）",
@@ -15,7 +15,7 @@
     "MIT"
   ],
   "access": "public_download_only",
-  "last_verified": "2026-12-30T04:15:00+08:00",
+  "last_verified": "2026-12-31T09:40:00+08:00",
   "docs": {
     "readme": "handoff/README_项目交接文档.md",
     "manifest": "handoff/project_manifest.json",
@@ -52,14 +52,14 @@
     "stack": "Vanilla JavaScript single-source core (Chrome/Edge Manifest V3 Extension + UserScript ES2020 @grant none); build/publish CLI: Python 3 + Pillow + paramiko",
     "centos7_compatible": true,
     "estimated_ram_mb": 0,
-    "estimated_disk_kb": 260,
-    "estimated_bandwidth_kbit_per_download": 1577,
+    "estimated_disk_kb": 300,
+    "estimated_bandwidth_kbit_per_download": 1921,
     "gpu_required": false,
     "external_api_required": false,
     "build_cmd": "python tools/build_extension.py && node --check \"ChatGPT会话批量导出.user.js\" && python tools/publish_userscript.py --check",
     "artifact_path": "ChatGPT会话批量导出.user.js",
-    "artifact_sha256_lf": "c01ab76aed8afe628a08bc2c43c3f4cc90dbda2d5c5dcedcd9ea11f6bbe9f9c9",
-    "artifact_size_bytes_lf": 197087,
+    "artifact_sha256_lf": "9f65fce95dd6a0115e232ae08ea685f647ab1bec0d62e4aa2826332e2802724f",
+    "artifact_size_bytes_lf": 240084,
     "persist_paths": [
       "/opt/openremote/userscripts/cbe.user.js",
       "/opt/openremote/userscripts/install.html",
@@ -94,8 +94,8 @@
     "card_title": "大模型网页端对话导出",
     "source_file": "/opt/sine-website/projects.js",
     "status_label": "已发布",
-    "version_label": "v3.1.0",
-    "note": "v3.1.0 已发布上线（新增 Chrome/Edge Manifest V3 原生浏览器扩展与商店提审包，与油猴脚本共享单一核心源码；含原生 downloads 通道与跨源受控抓取），待网站管家同步主页 projects.js 版本号至 v3.1.0。"
+    "version_label": "v3.2.0",
+    "note": "v3.2.0 已发布上线（文件导出模式重构为真实文件清单+来源对话视图，支持 ChatGPT tool/沙箱/Canvas/Deep Research 提取与单文件下载，修复 Gemini Deep Research <aside>/Shadow DOM/多层嵌套与选择保持），待网站管家同步主页 projects.js 版本号至 v3.2.0。"
   },
   "artifacts": [
     {
@@ -103,14 +103,14 @@
       "local_path": "ChatGPT会话批量导出.user.js",
       "server_url": "https://sine.yn.cn/userscript/cbe.user.js",
       "server_path": "/opt/openremote/userscripts/cbe.user.js",
-      "size_bytes_lf": 197087,
-      "sha256_lf": "c01ab76aed8afe628a08bc2c43c3f4cc90dbda2d5c5dcedcd9ea11f6bbe9f9c9"
+      "size_bytes_lf": 240084,
+      "sha256_lf": "9f65fce95dd6a0115e232ae08ea685f647ab1bec0d62e4aa2826332e2802724f"
     },
     {
       "role": "Chrome/Edge MV3 extension source & store kit",
       "local_path": "extension/",
       "build_script": "tools/build_extension.py",
-      "dist_zip_pattern": "dist/llm-web-chat-exporter-mv3-v3.1.0.zip",
+      "dist_zip_pattern": "dist/llm-web-chat-exporter-mv3-v3.2.0.zip",
       "store_guide": "store-listing/SUBMISSION_GUIDE.md",
       "privacy_policy": "docs/privacy-policy.md",
       "note": "ISOLATED + MAIN dual-world MV3 extension; minimal permissions (downloads, activeTab + scoped host_permissions); zero remote code"
@@ -121,7 +121,7 @@
       "server_url": "https://sine.yn.cn/userscript/install.html",
       "server_path": "/opt/openremote/userscripts/install.html",
       "size_bytes_lf": 6385,
-      "sha256_lf": "d4bf6e1787650a21ebf244845563b5052935fb94406bd9865a2f58fb1ecb59f"
+      "sha256_lf": "bf49cb68aaefa34ebe13277e5ab5a04fb22685d37930fbc092e9b2609e970eef"
     },
     {
       "role": "offline HTML tool (live)",
@@ -157,8 +157,8 @@
     "secrets_in_repo": false
   },
   "todo": [
-    "Submit dist/llm-web-chat-exporter-mv3-v3.1.0.zip to Microsoft Edge Add-ons & Chrome Web Store using store-listing/SUBMISSION_GUIDE.md",
-    "Sync personal homepage /opt/sine-website/projects.js llm-export entry to v3.1.0",
+    "Submit dist/llm-web-chat-exporter-mv3-v3.2.0.zip to Microsoft Edge Add-ons & Chrome Web Store using store-listing/SUBMISSION_GUIDE.md",
+    "Sync personal homepage /opt/sine-website/projects.js llm-export entry to v3.2.0",
     "Track Let's Encrypt TLS certificate renewal on sine.yn.cn before 2027-03-24"
   ]
 }

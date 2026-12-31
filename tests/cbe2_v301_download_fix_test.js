@@ -96,7 +96,7 @@ function makeShim() {
 
 (async () => {
   const { api } = makeShim();
-  assert.strictEqual(api.CBE_VERSION, '3.1.0');
+  assert.strictEqual(api.CBE_VERSION, '3.2.0');
 
   // 1) 假文件 ID 过滤：绝不抓取隐藏 tool/browsing 节点、弃用分支或任意 part.id（修复 1200 个假文件 404 的根因）
   const detail = {
@@ -193,5 +193,5 @@ function makeShim() {
   assert(zipBlob.size > 80, 'ZIP 生成异常');
 
   console.log('[下载与附件根因修复] OK：过滤假文件 ID、sediment 回退、跨源签名 omit 避开 CORS、防重复下载、二进制免重压缩');
-  console.log('ALL PASS v3.1.0');
+  console.log('ALL PASS v3.2.0');
 })().catch(e => { console.error('FAIL:', e.stack || e.message); process.exit(1); });

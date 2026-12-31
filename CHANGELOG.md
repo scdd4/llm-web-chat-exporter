@@ -4,7 +4,7 @@
 
 数据来源：本对话历史（49 条用户侧消息，其中 39 条真实需求；1369 次工具调用）与本地文件历史备份（501 个快照条目，其中 325 份为主脚本逐次源码快照）。
 
-共 31 次正式版本迭代：v1.0.0（2026-12-26 05:48:25）→ v3.1.0（2026-12-30 04:15:00）。每笔提交对应一个真实发布版本及其定稿源码；逐条用户需求见 [docs/对话历史记录.md](docs/对话历史记录.md)。
+共 32 次正式版本迭代：v1.0.0（2026-12-26 05:48:25）→ v3.2.0（2026-12-31 09:40:00）。每笔提交对应一个真实发布版本及其定稿源码；逐条用户需求见 [docs/对话历史记录.md](docs/对话历史记录.md)。
 
 
 | 迭代 | 版本 | 真实时间（+0800） | 源码快照 | 字节 | SHA256 前缀 |
@@ -40,6 +40,7 @@
 | iter-29 | v3.0.0 | 2026-12-30 03:55:00 | git working tree | 193119 | `644383fcc70b` |
 | iter-30 | v3.0.1 | 2026-12-30 04:05:00 | git working tree | 196731 | `9bd4d91160ae` |
 | iter-31 | v3.1.0 | 2026-12-30 04:15:00 | git working tree | 200624 | `ddf0763b1809` |
+| iter-32 | v3.2.0 | 2026-12-31 09:40:00 | git working tree | 244390 | `edd14fea8b1b` |
 
 
 ## iter-01 · v1.0.0 — 直连已登录会话的 ChatGPT 批量导出首版
@@ -347,3 +348,13 @@
 - **单源码双形态架构**：`ChatGPT会话批量导出.user.js` 保持唯一核心真源，新增 `CBE_IS_EXTENSION` 编译开关与 `MAIN ↔ ISOLATED` 安全桥接（`extBridgeCall` / `extFetchResponse`）；通过 `tools/build_extension.py` 自动构建合规 MV3 扩展包 `extension/core.js`（剥离 UserScript 头部与远程更新地址，零远程代码引用）并打包 `dist/llm-web-chat-exporter-mv3-v3.1.0.zip`
 - **MV3 原生能力与最小权限**：新增 `extension/`（`manifest.json`、`background.js`、`bridge.js`、`popup.html`、`popup.js`、中英双语 `_locales`、原创 16/32/48/128 PNG 图标），仅申请 `downloads` + `activeTab` 与受限 `host_permissions`；支持跨源签名文件 CORS 回退下载、`chrome.downloads` 稳定触发保存、工具栏弹窗一键开关导出面板；扩展模式下自动隐藏「检查更新」按钮
 - **商店合规与自动化验证**：新增中英双语隐私政策 `docs/privacy-policy.md`、Edge / Chrome 上架提审指南 `store-listing/SUBMISSION_GUIDE.md`、300×300 商店 Logo 与 4 张 1280×800 宣传截图；新增 `tests/cbe2_ext_mv3_test.js` 覆盖 Manifest 门禁、Background 来源/域名/文件名安全校验与端到端桥接测试，全部 8 套 Node 测试与实机 Edge 未打包加载校验通过
+
+
+## iter-32 · v3.2.0 — 深度修复 Deep Research 报告导出与重构「模型文件」清单/来源对话列表
+
+- 真实时间：2026-12-31 09:40:00 +0800
+- 源码信息：244390 字节（LF 240084 字节） · SHA256 `edd14fea8b1bdc8431c30fa1223075493ef88fb58610530819ae06cfac221ab6`（LF `9f65fce95dd6`）
+- 触发需求：当前深度研究报告导出仍存在问题，文件导出无法列出具体文件列表和来源对话
+- **文件导出列表与来源对话重构**：在「📁 模型文件」模式下新增文件清单解析引擎（`extractConvFileEntries` / `scanFileCatalog`），点击「扫描文件」后逐条列出可导出文件并标注**文件名、类型标签（深度研究 / 生成图片 / 模型文件 / 沙箱文件 / 画布文档 / 上传附件）与来源对话（含项目与日期）**；新增类型筛选胶囊栏与每行快捷操作（预览 / MD / PDF / 单文件下载），勾选后按需打包 ZIP，并在 `文件清单.md` 输出带来源对话直达链接的结构化表格
+- **ChatGPT 文件发现深度补全**：`collectGeneratedFiles` 扩展支持受控 `tool` 输出节点（`image_gen` / `dalle.text2im` / `python` `aggregate_result` 图表）、`content_references` 引用、`canmore` Canvas 画布文档与 **ChatGPT Deep Research 报告**（自动解析 `content_references` 引用与参考来源），同时保持对 `browsing`/`tether_browsing_display` 与假 ID 的严格隔离；新增 `fetchSandboxFile()` 打通 `sandbox:/mnt/data/...` 官方 `/interpreter/download` 下载链路
+- **Gemini Deep Research 导出修复**：修复 `DR_EXCLUDE_ANCESTOR` 误排除 `<aside>` 导致右侧沉浸式报告抽屉丢失的致命缺陷；新增 Shadow DOM 穿透查找 `queryAllDeep()` 与扩展报告面板选择器；新增 `drUnpackDocList()` 兼容多层嵌套 `[[[doc]]]` RPC 响应并检查候选分支；修复 `#drMd` / `#drPdf` 覆盖 `#drSelect` 用户手动选定报告的问题；新增专项测试 `tests/cbe2_v320_files_dr_test.js`（共 9 套 Node 测试 + 实机 Edge 加载全绿）
