@@ -1,4 +1,4 @@
-# Chrome Web Store & Microsoft Edge Add-ons 上架提审指南（v3.2.0）
+# Chrome Web Store & Microsoft Edge Add-ons 上架提审指南（v3.2.1）
 
 本目录包含可直接提交到 **Microsoft Edge Add-ons**（免费）与 **Chrome Web Store**（开发者注册费一次性 \$5）的完整合规文案、权限说明、隐私问卷答案与 1280×800 宣传截图。
 
@@ -10,7 +10,7 @@
 ```powershell
 python tools/build_extension.py
 ```
-生成产物位于：`dist/llm-web-chat-exporter-mv3-v3.2.0.zip`（Manifest V3，含原创 16/32/48/128 PNG 图标、中英双语 `_locales`、零远程可执行代码）。
+生成产物位于：`dist/llm-web-chat-exporter-mv3-v3.2.1.zip`（Manifest V3，含原创 16/32/48/128 PNG 图标、中英双语 `_locales`、零远程可执行代码）。
 
 ### 2. 在 Edge / Chrome 本地实机加载验证
 1. 打开 `edge://extensions`（或 `chrome://extensions`）。
@@ -24,8 +24,8 @@ python tools/build_extension.py
 ## 二、商店基础信息（可直接复制粘贴）
 
 ### 基本参数
-- **安装包文件**：`dist/llm-web-chat-exporter-mv3-v3.2.0.zip`
-- **版本号**：`3.2.0`
+- **安装包文件**：`dist/llm-web-chat-exporter-mv3-v3.2.1.zip`
+- **版本号**：`3.2.1`
 - **主分类（Category）**：`Productivity`（效率工具 / 生产力）
 - **默认语言**：简体中文（`zh_CN`），附带英文（`en`）
 - **官网 / 支持网址**：`https://github.com/scdd4/llm-web-chat-exporter`
@@ -111,7 +111,7 @@ python tools/build_extension.py
 
 ### A. Microsoft Edge Add-ons（推荐先提，完全免费，审核通常 1–3 个工作日）
 1. 登录 [Microsoft Partner Center](https://partner.microsoft.com/dashboard/microsoftedge/overview)（可用个人微软账号免费注册 Edge 扩展开发者）。
-2. 点击 **Create new extension** → 上传 `dist/llm-web-chat-exporter-mv3-v3.2.0.zip`。
+2. 点击 **Create new extension** → 上传 `dist/llm-web-chat-exporter-mv3-v3.2.1.zip`。
 3. 在 **Store listings** 中分别添加 `zh-CN` 与 `en-US` 文案、上传 `store-listing/screenshots/*.png`（1280×800）和 `store-listing/logo_300x300.png`（300×300 商店 Logo）。
 4. 填写 Privacy Policy URL：`https://github.com/scdd4/llm-web-chat-exporter/blob/main/docs/privacy-policy.md`。
 5. 在 **Notes for certification** 备注：
@@ -120,6 +120,6 @@ python tools/build_extension.py
 
 ### B. Chrome Web Store（一次性 \$5 注册费，审核通常 1–5 个工作日）
 1. 登录 [Chrome Web Store Developer Dashboard](https://chrome.google.com/webstore/devconsole)。
-2. 点击 **New Item** → 上传 `dist/llm-web-chat-exporter-mv3-v3.2.0.zip`。
+2. 点击 **New Item** → 上传 `dist/llm-web-chat-exporter-mv3-v3.2.1.zip`。
 3. 依次填写 **Store listing**、**Privacy**（按第三节逐项填入）与 **Distribution**（Public）。
 4. 提交审核（Submit for review）。

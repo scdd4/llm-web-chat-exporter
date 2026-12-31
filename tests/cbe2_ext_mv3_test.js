@@ -271,7 +271,8 @@ async function testBackgroundAndEndToEndBridge() {
 (async () => {
   testManifestAndAssets();
   await testBackgroundAndEndToEndBridge();
-  console.log('ALL PASS MV3 v3.1.0');
+  const mf = JSON.parse(fs.readFileSync(path.join(EXT_DIR, 'manifest.json'), 'utf8'));
+  console.log('ALL PASS MV3 v' + mf.version);
 })().catch(e => {
   console.error('FAIL:', e && e.stack || e);
   process.exit(1);

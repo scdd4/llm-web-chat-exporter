@@ -4,7 +4,7 @@
 
 数据来源：本对话历史（49 条用户侧消息，其中 39 条真实需求；1369 次工具调用）与本地文件历史备份（501 个快照条目，其中 325 份为主脚本逐次源码快照）。
 
-共 32 次正式版本迭代：v1.0.0（2026-12-26 05:48:25）→ v3.2.0（2026-12-31 09:40:00）。每笔提交对应一个真实发布版本及其定稿源码；逐条用户需求见 [docs/对话历史记录.md](docs/对话历史记录.md)。
+共 33 次正式版本迭代：v1.0.0（2026-12-26 05:48:25）→ v3.2.1（2026-12-31 09:50:00）。每笔提交对应一个真实发布版本及其定稿源码；逐条用户需求见 [docs/对话历史记录.md](docs/对话历史记录.md)。
 
 
 | 迭代 | 版本 | 真实时间（+0800） | 源码快照 | 字节 | SHA256 前缀 |
@@ -41,6 +41,7 @@
 | iter-30 | v3.0.1 | 2026-12-30 04:05:00 | git working tree | 196731 | `9bd4d91160ae` |
 | iter-31 | v3.1.0 | 2026-12-30 04:15:00 | git working tree | 200624 | `ddf0763b1809` |
 | iter-32 | v3.2.0 | 2026-12-31 09:40:00 | git working tree | 244390 | `edd14fea8b1b` |
+| iter-33 | v3.2.1 | 2026-12-31 09:50:00 | git working tree | 247943 | `6c8a7cc388ef` |
 
 
 ## iter-01 · v1.0.0 — 直连已登录会话的 ChatGPT 批量导出首版
@@ -358,3 +359,18 @@
 - **文件导出列表与来源对话重构**：在「📁 模型文件」模式下新增文件清单解析引擎（`extractConvFileEntries` / `scanFileCatalog`），点击「扫描文件」后逐条列出可导出文件并标注**文件名、类型标签（深度研究 / 生成图片 / 模型文件 / 沙箱文件 / 画布文档 / 上传附件）与来源对话（含项目与日期）**；新增类型筛选胶囊栏与每行快捷操作（预览 / MD / PDF / 单文件下载），勾选后按需打包 ZIP，并在 `文件清单.md` 输出带来源对话直达链接的结构化表格
 - **ChatGPT 文件发现深度补全**：`collectGeneratedFiles` 扩展支持受控 `tool` 输出节点（`image_gen` / `dalle.text2im` / `python` `aggregate_result` 图表）、`content_references` 引用、`canmore` Canvas 画布文档与 **ChatGPT Deep Research 报告**（自动解析 `content_references` 引用与参考来源），同时保持对 `browsing`/`tether_browsing_display` 与假 ID 的严格隔离；新增 `fetchSandboxFile()` 打通 `sandbox:/mnt/data/...` 官方 `/interpreter/download` 下载链路
 - **Gemini Deep Research 导出修复**：修复 `DR_EXCLUDE_ANCESTOR` 误排除 `<aside>` 导致右侧沉浸式报告抽屉丢失的致命缺陷；新增 Shadow DOM 穿透查找 `queryAllDeep()` 与扩展报告面板选择器；新增 `drUnpackDocList()` 兼容多层嵌套 `[[[doc]]]` RPC 响应并检查候选分支；修复 `#drMd` / `#drPdf` 覆盖 `#drSelect` 用户手动选定报告的问题；新增专项测试 `tests/cbe2_v320_files_dr_test.js`（共 9 套 Node 测试 + 实机 Edge 加载全绿）
+
+
+## iter-33 · v3.2.1 — 全功能完整性审计与 6 项跨模式边界补齐
+
+- 真实时间：2026-12-31 09:50:00 +0800
+- 源码信息：247943 字节（LF 243574 字节） · SHA256 `6c8a7cc388efa862dd2fdbcfbf84dddf7c3805bf6e3105ea1c18ddbd592ed5d9`（LF `d1a3999aa1d9`）
+- 触发需求：对全项目进行全功能完整性排查并补齐所有交互边界缺口
+- **静态审计 100% 达标**：101 个 Shadow DOM 静态 ID、32 个按钮事件绑定、16 个输入/下拉控件、0 处裸 `innerHTML`、6 处多形态版本号全部一致
+- **补齐 6 项跨模式边界细节**：
+  1. Gemini 文件模式下 `#drBatchMd` / `#drBatchPdf`（`drCollectSelected`）优先读取用户在文件列表中逐项勾选的深度研究条目，并为批量 DR ZIP 挂载「⬇ 保存 ZIP」兜底按钮；
+  2. 勾选「仅深度研究报告」同步联动文件列表类型筛选胶囊切至「深度研究」；
+  3. 「按对话」模式通过链接/当前对话添加会话时，即时提取其文件写入文件清单；
+  4. `canmore.update_textdoc` 增量补丁自动合并至对应 Canvas 画布文档；
+  5. 大范围「扫描文件」（>5 条对话）开放中途「取消」并保留已发现文件；
+  6. Gemini 切换「全部对话 / 仅当前对话」下拉框自动同步当前范围

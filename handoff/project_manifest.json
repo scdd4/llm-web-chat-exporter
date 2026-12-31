@@ -2,7 +2,7 @@
   "id": "llm-export",
   "title": "大模型网页端对话导出",
   "card_title": "大模型网页端对话导出",
-  "version": "v3.2.0",
+  "version": "v3.2.1",
   "status": "live",
   "category": "userscript",
   "summary": "批量导出 ChatGPT 与 Gemini 对话、模型生成文件与纯净 Deep Research 报告（支持 Chrome/Edge 扩展与油猴）",
@@ -15,7 +15,7 @@
     "MIT"
   ],
   "access": "public_download_only",
-  "last_verified": "2026-12-31T09:40:00+08:00",
+  "last_verified": "2026-12-31T09:50:00+08:00",
   "docs": {
     "readme": "handoff/README_项目交接文档.md",
     "manifest": "handoff/project_manifest.json",
@@ -53,13 +53,13 @@
     "centos7_compatible": true,
     "estimated_ram_mb": 0,
     "estimated_disk_kb": 300,
-    "estimated_bandwidth_kbit_per_download": 1921,
+    "estimated_bandwidth_kbit_per_download": 1949,
     "gpu_required": false,
     "external_api_required": false,
     "build_cmd": "python tools/build_extension.py && node --check \"ChatGPT会话批量导出.user.js\" && python tools/publish_userscript.py --check",
     "artifact_path": "ChatGPT会话批量导出.user.js",
-    "artifact_sha256_lf": "9f65fce95dd6a0115e232ae08ea685f647ab1bec0d62e4aa2826332e2802724f",
-    "artifact_size_bytes_lf": 240084,
+    "artifact_sha256_lf": "d1a3999aa1d919f3f34003da020e6ced0d462c5bc4725446958ef7fd4b74c85a",
+    "artifact_size_bytes_lf": 243574,
     "persist_paths": [
       "/opt/openremote/userscripts/cbe.user.js",
       "/opt/openremote/userscripts/install.html",
@@ -94,8 +94,8 @@
     "card_title": "大模型网页端对话导出",
     "source_file": "/opt/sine-website/projects.js",
     "status_label": "已发布",
-    "version_label": "v3.2.0",
-    "note": "v3.2.0 已发布上线（文件导出模式重构为真实文件清单+来源对话视图，支持 ChatGPT tool/沙箱/Canvas/Deep Research 提取与单文件下载，修复 Gemini Deep Research <aside>/Shadow DOM/多层嵌套与选择保持），待网站管家同步主页 projects.js 版本号至 v3.2.0。"
+    "version_label": "v3.2.1",
+    "note": "v3.2.1 已发布上线（完成全功能完整性审计并补齐 6 项跨模式边界细节；含文件清单+来源对话视图、ChatGPT tool/沙箱/Canvas/Deep Research 提取、Gemini DR 修复与 MV3 扩展包），待网站管家同步主页 projects.js 版本号至 v3.2.1。"
   },
   "artifacts": [
     {
@@ -103,14 +103,14 @@
       "local_path": "ChatGPT会话批量导出.user.js",
       "server_url": "https://sine.yn.cn/userscript/cbe.user.js",
       "server_path": "/opt/openremote/userscripts/cbe.user.js",
-      "size_bytes_lf": 240084,
-      "sha256_lf": "9f65fce95dd6a0115e232ae08ea685f647ab1bec0d62e4aa2826332e2802724f"
+      "size_bytes_lf": 243574,
+      "sha256_lf": "d1a3999aa1d919f3f34003da020e6ced0d462c5bc4725446958ef7fd4b74c85a"
     },
     {
       "role": "Chrome/Edge MV3 extension source & store kit",
       "local_path": "extension/",
       "build_script": "tools/build_extension.py",
-      "dist_zip_pattern": "dist/llm-web-chat-exporter-mv3-v3.2.0.zip",
+      "dist_zip_pattern": "dist/llm-web-chat-exporter-mv3-v3.2.1.zip",
       "store_guide": "store-listing/SUBMISSION_GUIDE.md",
       "privacy_policy": "docs/privacy-policy.md",
       "note": "ISOLATED + MAIN dual-world MV3 extension; minimal permissions (downloads, activeTab + scoped host_permissions); zero remote code"
@@ -121,7 +121,7 @@
       "server_url": "https://sine.yn.cn/userscript/install.html",
       "server_path": "/opt/openremote/userscripts/install.html",
       "size_bytes_lf": 6385,
-      "sha256_lf": "bf49cb68aaefa34ebe13277e5ab5a04fb22685d37930fbc092e9b2609e970eef"
+      "sha256_lf": "eee08e931214720311ac60d2593b89333fd41ab25d411cfa7653801b7314ba7c"
     },
     {
       "role": "offline HTML tool (live)",
@@ -157,8 +157,8 @@
     "secrets_in_repo": false
   },
   "todo": [
-    "Submit dist/llm-web-chat-exporter-mv3-v3.2.0.zip to Microsoft Edge Add-ons & Chrome Web Store using store-listing/SUBMISSION_GUIDE.md",
-    "Sync personal homepage /opt/sine-website/projects.js llm-export entry to v3.2.0",
+    "Submit dist/llm-web-chat-exporter-mv3-v3.2.1.zip to Microsoft Edge Add-ons & Chrome Web Store using store-listing/SUBMISSION_GUIDE.md",
+    "Sync personal homepage /opt/sine-website/projects.js llm-export entry to v3.2.1",
     "Track Let's Encrypt TLS certificate renewal on sine.yn.cn before 2027-03-24"
   ]
 }

@@ -101,10 +101,11 @@ async function testChatGptFileCatalogAndDeepResearch() {
       n3: { id: 'n3', parent: 'n2', message: { id: 'm3', author: { role: 'tool', name: 'python' }, content: { content_type: 'execution_output', text: 'done' }, metadata: { aggregate_result: { messages: [{ message_type: 'image', image_url: 'file-service://file-pychart02', name: 'loss_curve.png' }] } } } },
       // tool: browsing 隐藏节点里的假 ID 必须继续被严格忽略
       n3b: { id: 'n3b', parent: 'n3', message: { id: 'm3b', author: { role: 'tool', name: 'tether_browsing_display' }, content: { content_type: 'tether_browsing_display', parts: [{ id: 'fake-browse-999999', name: 'fake.html' }] } } },
-      // assistant: Canvas 画布文档
+      // assistant: Canvas 画布文档（含 create + update_textdoc 增量合并测试）
       n4: { id: 'n4', parent: 'n3b', message: { id: 'm4', author: { role: 'assistant' }, recipient: 'canmore.create_textdoc', metadata: { is_visually_hidden_from_conversation: true }, content: { content_type: 'code', text: JSON.stringify({ name: '实验整理大纲', type: 'document', content: '# 实验整理大纲\n\n第一阶段与第二阶段核心指标对比记录及复现参数清单。' }) } } },
+      n4b: { id: 'n4b', parent: 'n4', message: { id: 'm4b', author: { role: 'assistant' }, recipient: 'canmore.update_textdoc', metadata: { is_visually_hidden_from_conversation: true }, content: { content_type: 'code', text: JSON.stringify({ updates: [{ pattern: '复现参数清单', replacement: '完整复现参数与随机种子清单' }] }) } } },
       // assistant: sandbox:/mnt/data/... 链接
-      n5: { id: 'n5', parent: 'n4', message: { id: 'm5', author: { role: 'assistant' }, content: { content_type: 'text', parts: ['已生成报告文件：[下载 PDF](sandbox:/mnt/data/analysis_report.pdf)'] } } },
+      n5: { id: 'n5', parent: 'n4b', message: { id: 'm5', author: { role: 'assistant' }, content: { content_type: 'text', parts: ['已生成报告文件：[下载 PDF](sandbox:/mnt/data/analysis_report.pdf)'] } } },
       // assistant: ChatGPT Deep Research 报告（带 content_references 引用）
       n6: { id: 'n6', parent: 'n5', message: { id: 'm6', author: { role: 'assistant' }, metadata: { model_slug: 'o3-deep-research', is_deep_research: true, content_references: [{ matched_text: '【cite1】', items: [{ url: 'https://nature.com/articles/demo-1', title: 'Nature Causal SC' }] }] }, content: { content_type: 'text', parts: [DR_LONG + '\n\n关键佐证见【cite1】。'] } } }
     }
@@ -134,7 +135,7 @@ async function testChatGptFileCatalogAndDeepResearch() {
   };
 
   const env = makeEnv('chatgpt.com', cgFetch);
-  assert.strictEqual(env.api.CBE_VERSION, '3.2.0');
+  assert.strictEqual(env.api.CBE_VERSION, '3.2.1');
 
   // 切到模型文件模式并执行扫描
   env.elements.get('fileModeGen').checked = true;
@@ -175,6 +176,8 @@ async function testChatGptFileCatalogAndDeepResearch() {
   const manifestMd = env.api.getZipFiles().find(f => f.name === '文件清单.md').data;
   assert(manifestMd.includes('| 文件名 | 类型 | 来源对话 | 所属项目 |'), '文件清单.md 缺少来源对话结构化表格');
   assert(manifestMd.includes('[单细胞实验图表与调研](https://chatgpt.com/c/conv-cg-001)'), '文件清单.md 缺少来源对话直达链接');
+  const cvFile = env.api.getZipFiles().find(f => f.name.endsWith('实验整理大纲.md'));
+  assert(cvFile && new TextDecoder().decode(cvFile.data).includes('完整复现参数与随机种子清单'), 'Canvas update_textdoc 增量更新应已合并');
   const drFile = env.api.getZipFiles().find(f => f.name.includes('deep-research/') && f.name.endsWith('.md'));
   const drText = new TextDecoder().decode(drFile.data);
   assert(drText.includes('[1](https://nature.com/articles/demo-1)') && drText.includes('## 参考来源'), 'ChatGPT DR 报告应解析 content_references 引用');
@@ -248,11 +251,13 @@ async function testGeminiAsideShadowNestedAndSelection() {
   await env.elements.get('drMd').onclick();
   assert(env.downloads.some(d => d.name.includes('报告乙')), '点击导出 MD 应严格导出 #drSelect 中选中的「报告乙」，实际：' + JSON.stringify(env.downloads));
 
-  // 验证 Gemini 文件模式扫描能直接列出 DR 报告与来源对话
+  // 验证 Gemini 文件模式扫描能直接列出 DR 报告与来源对话，且批量 MD 尊重文件勾选并激活 #redownload
   await env.elements.get('scan').onclick();
   const gFiles = env.api.getFileItems();
   assert(gFiles.length >= 2 && gFiles.every(f => f.convTitle === '深度研究对话A' && f.kind === 'dr'), 'Gemini 文件列表应列出全部 DR 报告及其来源对话');
   assert(env.elements.get('list').innerHTML.includes('来源对话：') && env.elements.get('list').innerHTML.includes('报告乙'), 'Gemini 文件列表 UI 未显示报告名与来源对话');
+  const drBatchRes = await env.api.drCollectSelected();
+  assert.strictEqual(drBatchRes.length, 2, '文件模式下 drCollectSelected 应优先使用已勾选的 DR 文件项');
 
   console.log('[Gemini DR <aside>/ShadowDOM/嵌套解包/选择保持/文件列表] OK');
 }
@@ -260,7 +265,7 @@ async function testGeminiAsideShadowNestedAndSelection() {
 (async () => {
   await testChatGptFileCatalogAndDeepResearch();
   await testGeminiAsideShadowNestedAndSelection();
-  console.log('ALL PASS v3.2.0');
+  console.log('ALL PASS v3.2.1');
 })().catch(e => {
   console.error('FAIL:', e && e.stack || e);
   process.exit(1);

@@ -2,7 +2,7 @@
 
 面向 **ChatGPT** 与 **Gemini** 网页端的开源导出工具（同时提供 **Chrome / Edge Manifest V3 浏览器扩展** 与 **油猴用户脚本** 双形态，共享单一核心源码）：直连浏览器已登录会话，批量导出对话正文、模型生成文件与纯净 Deep Research 报告。全程在浏览器本地处理，零第三方依赖、不上传用户数据。
 
-- 当前版本：**v3.2.0**
+- 当前版本：**v3.2.1**
 - 作者：**Sine**
 - 许可：**MIT**（见 [LICENSE](LICENSE)，任何人可自由安装、使用、分发与部署）
 - 支持形态：**Chrome / Edge 原生扩展（Manifest V3）**、**暴力猴（Violentmonkey）**、**篡改猴（Tampermonkey）**
@@ -16,7 +16,7 @@
 
 ### 方式一：Chrome / Edge 浏览器扩展（Manifest V3，免装油猴）
 
-1. 运行 `python tools/build_extension.py`（或直接使用仓库内已同步的 `extension/` 目录与 `dist/llm-web-chat-exporter-mv3-v3.2.0.zip`）。
+1. 运行 `python tools/build_extension.py`（或直接使用仓库内已同步的 `extension/` 目录与 `dist/llm-web-chat-exporter-mv3-v3.2.1.zip`）。
 2. 在 Edge 打开 `edge://extensions`（或在 Chrome 打开 `chrome://extensions`），开启右上角「开发人员模式」。
 3. 点击「加载解压缩的扩展」，选择本仓库的 `extension/` 文件夹即可立即使用。
 4. 扩展模式下内置原生 `chrome.downloads` 稳定下载通道与跨源受控抓取（解决预签名附件 CORS 问题），并附工具栏一键弹窗。
@@ -62,7 +62,7 @@ v3.0.0 全新重构为「双栏宽阔工作区 + 浮层选项」设计，彻底�
 | `handoff/README_项目交接文档.md` | 项目交接与技术核实文档（唯一真源） |
 | `handoff/project_manifest.json` | 结构化项目清单（唯一真源） |
 | `handoff/.env.example` | 发布环境变量模板（无真实凭据） |
-| `CHANGELOG.md` | 按真实版本、时间与源码快照重建的 32 次迭代记录 |
+| `CHANGELOG.md` | 按真实版本、时间与源码快照重建的 33 次迭代记录 |
 | `docs/对话历史记录.md` | 按真实时间整理的历史需求与版本对照 |
 | `tools/publish_userscript.py` | 将脚本发布到自有服务器的示例脚本（全量环境变量配置） |
 | `examples/Caddyfile.userscript.example` | Caddy 静态路由与 CORS 示例 |
@@ -109,7 +109,7 @@ python tools/publish_userscript.py           # 远端备份 + .tmp/mv 原子发�
 
 ## 版本历史与开发记录
 
-- [CHANGELOG.md](CHANGELOG.md)：按真实迭代时间、版本号与源码哈希重建的 32 次发布记录（v1.0.0 → v3.2.0），每次提交对应一个真实发布版本及其定稿源码。
+- [CHANGELOG.md](CHANGELOG.md)：按真实迭代时间、版本号与源码哈希重建的 33 次发布记录（v1.0.0 → v3.2.1），每次提交对应一个真实发布版本及其定稿源码。
 - [docs/对话历史记录.md](docs/对话历史记录.md)：全部历史真实需求与指令的时间线及版本对照。
 
 数据来源：本对话历史（49 条用户侧消息、1369 次工具调用）与本地文件历史备份（501 个快照条目，其中 325 份为主脚本逐次源码快照）。

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         大模型网页端对话导出
 // @namespace    https://workbuddy.local/chatgpt-export
-// @version      3.2.0
+// @version      3.2.1
 // @description  大模型网页端对话导出：自动识别 ChatGPT / Gemini，全新双栏宽阔工作区布局，彻底消除列表挤压与元素遮挡。顶部集成「导出对话」与「导出模型生成的文件」双主模式（Deep Research 报告导出归入文件模式，精准定位报告面板与 RPC 文档）；左侧独立项目栏 + 右侧大视野对话列表 + 浮层式「导出选项 ▾」单层折叠抽屉 + 面板右下角版本号与检查更新。兼容暴力猴与篡改猴，全程本地处理，零外部依赖。
 // @author       Sine
 // @match        https://chatgpt.com/*
@@ -19,7 +19,7 @@
 const PLATFORM = /gemini\.google\.com/i.test(location.hostname) ? 'gemini' : 'chatgpt';
 const PLATFORM_LABEL = PLATFORM === 'gemini' ? 'Gemini' : 'ChatGPT';
 const TAG = '[大模型网页端对话导出]';
-const CBE_VERSION = '3.2.0';
+const CBE_VERSION = '3.2.1';
 const CBE_IS_EXTENSION = false;
 const UPDATE_URL = 'https://sine.yn.cn/userscript/cbe.user.js';
 const FENCE = String.fromCharCode(96).repeat(3);
@@ -878,17 +878,33 @@ function collectGeneratedFiles(detail, chain, convId = '') {
     if (role === 'tool' && !CG_OUTPUT_TOOLS.has(authorName) && ct !== 'multimodal_text' && ct !== 'execution_output') continue;
     if (role === 'assistant' && m.metadata?.is_visually_hidden_from_conversation && !String(m.recipient || '').startsWith('canmore.')) continue;
 
-    // 1) Canvas 画布文档（canmore.create_textdoc / canmore.update_textdoc）
+    // 1) Canvas 画布文档（canmore.create_textdoc / canmore.update_textdoc 增量合并）
     if (role === 'assistant' && /^canmore\.(?:create|update)_textdoc/i.test(String(m.recipient || ''))) {
       const rawTxt = typeof m.content?.text === 'string' ? m.content.text : (Array.isArray(m.content?.parts) ? m.content.parts.filter(x => typeof x === 'string').join('') : '');
       try {
         const j = JSON.parse(rawTxt);
-        const docName = String(j.name || j.title || 'canvas_document').trim();
-        const docType = String(j.type || 'document').toLowerCase();
-        const body = typeof j.content === 'string' ? j.content : '';
-        if (body.length >= 20) {
-          const ext = /\.[a-z0-9]{1,6}$/i.test(docName) ? '' : (docType.includes('python') ? '.py' : docType.includes('html') ? '.html' : docType.includes('javascript') ? '.js' : '.md');
-          canvasDocs.set(docName.toLowerCase(), { name: safeName(docName) + ext, body, mime: ext === '.md' ? 'text/markdown' : 'text/plain', nodeId: node.id || '' });
+        const isUpdate = /update_textdoc/i.test(String(m.recipient || ''));
+        if (isUpdate && Array.isArray(j.updates) && canvasDocs.size) {
+          const targetKey = j.name ? String(j.name).trim().toLowerCase() : [...canvasDocs.keys()].pop();
+          const prev = canvasDocs.get(targetKey);
+          if (prev) {
+            let nextBody = prev.body;
+            for (const u of j.updates) {
+              if (!u || typeof u.pattern !== 'string' || typeof u.replacement !== 'string') continue;
+              try { nextBody = nextBody.replace(new RegExp(u.pattern, u.multiple ? 'g' : ''), u.replacement); }
+              catch { nextBody = nextBody.split(u.pattern).join(u.replacement); }
+            }
+            prev.body = nextBody;
+            prev.nodeId = node.id || prev.nodeId;
+          }
+        } else {
+          const docName = String(j.name || j.title || 'canvas_document').trim();
+          const docType = String(j.type || 'document').toLowerCase();
+          const body = typeof j.content === 'string' ? j.content : '';
+          if (body.length >= 20) {
+            const ext = /\.[a-z0-9]{1,6}$/i.test(docName) ? '' : (docType.includes('python') ? '.py' : docType.includes('html') ? '.html' : docType.includes('javascript') ? '.js' : '.md');
+            canvasDocs.set(docName.toLowerCase(), { name: safeName(docName) + ext, body, mime: ext === '.md' ? 'text/markdown' : 'text/plain', nodeId: node.id || '' });
+          }
         }
       } catch {}
     }
@@ -2273,6 +2289,26 @@ img{max-width:100%}.cbe-break{break-after:page;page-break-after:always}
   return true;
 }
 async function drCollectSelected() {
+  /* 文件导出模式下优先尊重用户在文件列表中勾选的深度研究条目 */
+  if (state.mainMode === 'files' && state.fileItems.length > 0) {
+    const drItems = state.fileItems.filter(it => it.kind === 'dr' && state.fileSelected.has(it.uid));
+    if (drItems.length) {
+      state.failures = []; state.drUnresolved = [];
+      const reports = [];
+      for (const it of drItems) {
+        try {
+          const bin = await resolveFileItemBytes(it);
+          const rep = it.drReport || drBuildReport(new TextDecoder().decode(bin.bytes), it.drTitle || it.convTitle, it.convUrl, 'RPC');
+          if (rep) reports.push(rep);
+          else state.drUnresolved.push({ id: it.convId, title: it.drTitle || it.convTitle });
+        } catch (e) {
+          state.drUnresolved.push({ id: it.convId, title: it.drTitle || it.convTitle, reason: e.message });
+        }
+      }
+      if (!reports.length) throw new Error('所选深度研究报告均未获取到正文：请先在页面中打开目标报告面板后重试');
+      return reports;
+    }
+  }
   const sel = state.conversations.filter(c => state.selected.has(c.id));
   if (!sel.length) throw new Error('请先扫描并勾选要导出的对话');
   const flagged = sel.filter(c => c._dr || drIsReportConv(c));
@@ -2966,7 +3002,11 @@ async function scanFileCatalog({ force = false, auto = false } = {}) {
     return state.fileItems;
   }
   state.fileScanning = true;
+  state.cancelled = false;
+  state.cancelArmed = false;
   $('scan').disabled = true;
+  const showCancel = toFetch.length > 5;
+  if (showCancel) { $('cancel').hidden = false; $('cancel').disabled = false; $('cancel').textContent = '取消'; }
   const conc = Math.max(1, Math.min(6, parseInt($('concurrency').value, 10) || 4));
   let done = 0, found = 0, cursor = 0, failed = 0;
   setProgress(0, `正在扫描文件清单 0/${toFetch.length}`);
@@ -2995,20 +3035,25 @@ async function scanFileCatalog({ force = false, auto = false } = {}) {
       }
     };
     await Promise.all(Array.from({ length: Math.min(conc, toFetch.length) }, () => worker()));
+    const wasCancelled = state.cancelled;
     rebuildFileItems({ preserveSelection: false });
     renderList();
     const convWithFiles = new Set(state.fileItems.map(x => x.convId)).size;
     const fWarn = failed ? `（${failed} 条对话读取失败）` : '';
+    const cancelNote = wasCancelled ? `（已中途停止，已解析 ${done}/${toFetch.length} 条）` : '';
     setStatus(
       state.fileItems.length
-        ? `${auto ? '已同步文件清单' : '文件扫描完成'}：共发现 ${state.fileItems.length} 个可导出文件（来自 ${convWithFiles}/${targets.length} 条对话）${fWarn}`
-        : `扫描完成：当前范围 ${targets.length} 条对话中未发现可导出文件${$('fileModeAtt').checked ? '' : '（如需上传附件请在「导出选项」勾选包含上传附件）'}${fWarn}`,
-      state.fileItems.length ? 'ok' : 'warn'
+        ? `${auto ? '已同步文件清单' : '文件扫描完成'}：共发现 ${state.fileItems.length} 个可导出文件（来自 ${convWithFiles}/${targets.length} 条对话）${cancelNote}${fWarn}`
+        : `扫描完成：当前范围 ${targets.length} 条对话中未发现可导出文件${$('fileModeAtt').checked ? '' : '（如需上传附件请在「导出选项」勾选包含上传附件）'}${cancelNote}${fWarn}`,
+      (state.fileItems.length && !wasCancelled) ? 'ok' : 'warn'
     );
     return state.fileItems;
   } finally {
     state.fileScanning = false;
+    state.cancelled = false;
+    state.cancelArmed = false;
     $('scan').disabled = false;
+    if (showCancel) { $('cancel').hidden = true; $('cancel').disabled = true; $('cancel').textContent = '取消'; }
     setProgress(-1);
   }
 }
@@ -3465,10 +3510,18 @@ async function addConversationById() {
     const idx = state.conversations.findIndex(c => c.id === id);
     if (idx >= 0) state.conversations[idx] = { ...state.conversations[idx], ...meta };
     else state.conversations.unshift(meta);
+    state.metaCache.set(id, meta);
     state.pinned.add(id); state.selected.add(id);
+    /* 同步提取该对话文件到文件清单，确保「按对话 + 模型文件」添加后立即可见文件与来源对话 */
+    const entries = extractConvFileEntries(meta, detail);
+    state.fileCatalogByConv.set(id, entries);
+    if (entries.some(e => e.kind === 'dr')) meta._dr = true;
+    if (state.mainMode === 'files') rebuildFileItems({ preserveSelection: false });
     $('convUrl').value = '';
     renderList(); renderProjectOptions();
-    setStatus(`已添加对话「${meta.title}」，可直接开始导出`, 'ok');
+    setStatus(state.mainMode === 'files'
+      ? `已添加对话「${meta.title}」，识别到 ${entries.length} 个可导出文件`
+      : `已添加对话「${meta.title}」，可直接开始导出`, 'ok');
   } catch (e) {
     setStatus('添加失败：' + e.message + '（请确认链接/ID 正确且已登录）', 'err');
   } finally { $('addConv').disabled = false; }
@@ -4183,7 +4236,13 @@ $('drBatchMd').onclick = async () => {
     for (const r of reports) files.push({ name: uniquePath(safeName(r.title) + '.md', used), data: r.markdown });
     files.push({ name: '_dr-report.json', data: JSON.stringify({ exported_at: new Date().toISOString(), count: reports.length, failures: state.failures, unresolved: state.drUnresolved || [] }, null, 2) });
     const blob = await createZip(files);
-    dl(blob, `gemini-deep-research-${new Date().toISOString().slice(0, 10)}.zip`);
+    const zipName = `gemini-deep-research-${new Date().toISOString().slice(0, 10)}.zip`;
+    state.lastZip = { blob, name: zipName };
+    if ($('redownload')) {
+      $('redownload').textContent = `⬇ 保存 ZIP (${(blob.size / 1048576).toFixed(1)}MB)`;
+      $('redownload').hidden = false;
+    }
+    dl(blob, zipName);
     const extra = (state.failures.length ? `，失败 ${state.failures.length} 条` : '') + (state.drUnresolved?.length ? `，占位未取到正文 ${state.drUnresolved.length} 篇` : '');
     setStatus(`批量报告 MD 完成：${reports.length} 篇，ZIP ${(blob.size / 1048576).toFixed(2)} MB${extra}`, (state.failures.length || state.drUnresolved?.length) ? 'warn' : 'ok');
   } catch (e) { setStatus('批量报告 MD 导出失败：' + e.message, 'err'); }
@@ -4196,7 +4255,10 @@ $('drBatchPdf').onclick = async () => {
     if (drPrintReports(reports)) setStatus(`已打开 ${reports.length} 篇纯净报告的合并打印窗口，请选择「另存为 PDF」${state.drUnresolved?.length ? `（另有 ${state.drUnresolved.length} 篇仅返回占位链接，需打开对应报告页导出）` : ''}`, state.drUnresolved?.length ? 'warn' : 'ok');
   } catch (e) { setStatus('批量报告 PDF 导出失败：' + e.message, 'err'); }
 };
-$('gemScope').onchange = updateSummary;
+$('gemScope').onchange = () => {
+  if (state.panelOpened && !state.running && !state.fileScanning) doScan(true);
+  else updateSummary();
+};
 $('drOnly').onchange = async () => {
   if ($('drOnly').checked) {
     setStatus('正在识别深度研究报告（逐个读取对话内容）…', 'info');
@@ -4205,6 +4267,7 @@ $('drOnly').onchange = async () => {
       setStatus(`深度研究报告识别完成：发现 ${found} 篇（含标题匹配）`, found ? 'ok' : 'warn');
     } catch (e) { console.warn(TAG, 'DR 识别失败', e); }
   }
+  if (state.mainMode === 'files') state.fileKindFilter = $('drOnly').checked ? 'dr' : 'all';
   syncScopeFromCache('all');
 };
 
